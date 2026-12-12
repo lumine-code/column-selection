@@ -605,6 +605,60 @@ describe("column-selection", () => {
       spyOn(component, "autoscrollOnMouseDrag");
     });
 
+    it("checks a sticky anchor without copying the selection list", () => {
+      mainModule.setEditor(editor);
+      mainModule.stickyFlag = true;
+      mainModule.mouseStart = { row: 1, column: 3 };
+      spyOn(mainModule, "selectBox");
+      const event = eventAt("mousedown", { row: 1, column: 3 }, { button: 0, shiftKey: true });
+      const count = spyOn(editor, "getCursorCount").and.callThrough();
+      const copy = spyOn(editor, "getSelections").and.callThrough();
+      mainModule.mouseDown(event);
+      expect(count).toHaveBeenCalled();
+      expect(copy).not.toHaveBeenCalled();
+      expect(mainModule.mouseStart).toEqual(editor.getLastCursor().getScreenPosition());
+      mainModule.restoreEditorPresentation();
+      mainModule.finishGesture();
+    });
+
+    it("keeps a preserved prefix through width changes and repairs an external edit at the same corner", () => {
+      useLines(12);
+      const saved = [
+        [10, 0],
+        [10, 3],
+      ];
+      editor.setSelectedBufferRange(saved, { reversed: true, autoscroll: false });
+      mainModule.setEditor(editor);
+      mainModule.saveSelections(true);
+      mainModule.dragging = true;
+      mainModule.mouseStart = { row: 0, column: 2 };
+      mainModule.mouseEnd = { row: 6, column: 5 };
+      mainModule.selectBox();
+      const preserved = editor.getSelections()[0];
+      const write = spyOn(preserved, "setBufferRange").and.callThrough();
+      const destroy = spyOn(editor, "destroySelections").and.callThrough();
+      mainModule.mouseEnd = { row: 6, column: 7 };
+      mainModule.selectBox();
+      expect(write).not.toHaveBeenCalled();
+      expect(destroy).not.toHaveBeenCalled();
+      expect(editor.getCursorCount()).toBe(8);
+
+      preserved.setBufferRange(
+        [
+          [10, 4],
+          [10, 7],
+        ],
+        { autoscroll: false, reversed: false },
+      );
+      write.calls.reset();
+      spyOn(mainModule, "screenPositionForMouseEvent").and.returnValue(mainModule.mouseEnd);
+      mainModule.selectBox({});
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(preserved.getBufferRange()).toEqual(saved);
+      expect(preserved.isReversed()).toBeTrue();
+      mainModule.finishGesture();
+    });
+
     it("lands exactly where computing every row from scratch lands", async () => {
       useLines(10);
       element.dispatchEvent(eventAt("mousedown", { row: 4, column: 4 }, { button: 2 }));
