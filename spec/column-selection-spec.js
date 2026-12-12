@@ -108,11 +108,16 @@ describe("column-selection", () => {
     });
 
     it("resets the drag-frame state when reactivated", async () => {
-      mainModule.dragFramePending = true;
+      const previous = mainModule.dragFrame;
+      element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
+      element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 2 }));
+      expect(previous.pending).toBeTrue();
       await lumine.packages.deactivatePackage("column-selection");
+      expect(previous.pending).toBeFalse();
       mainModule = (await lumine.packages.activatePackage(packageRoot)).mainModule;
-      expect(mainModule.dragFramePending).toBe(false);
-      expect(mainModule.dragFrameToken).toBeNull();
+      expect(mainModule.dragFrame).not.toBe(previous);
+      expect(mainModule.dragFrame.pending).toBeFalse();
+      expect(mainModule.dragNeedsSelection).toBeFalse();
     });
 
     it("keeps no editor subscription after a gesture", () => {
@@ -154,6 +159,29 @@ describe("column-selection", () => {
   });
 
   describe("the drag frame loop", () => {
+    it("ignores the old frame if the next gesture starts before the callback arrives", () => {
+      const callbacks = [];
+      spyOn(window, "requestAnimationFrame").and.callFake((callback) => callbacks.push(callback));
+      spyOn(window, "cancelAnimationFrame");
+      const processFrame = spyOn(mainModule, "processDragFrame").and.returnValue(false);
+      mainModule.setEditor(editor);
+      mainModule.dragging = true;
+      mainModule.scheduleDragFrame();
+      mainModule.scheduleDragFrame();
+      expect(callbacks.length).toBe(1);
+      mainModule.resetGesture();
+      expect(window.cancelAnimationFrame).toHaveBeenCalledWith(1);
+      mainModule.setEditor(editor);
+      mainModule.dragging = true;
+      mainModule.scheduleDragFrame();
+      callbacks[0]();
+      expect(processFrame).not.toHaveBeenCalled();
+      expect(mainModule.dragFrame.pending).toBeTrue();
+      callbacks[1]();
+      expect(processFrame).toHaveBeenCalledTimes(1);
+      expect(mainModule.dragFrame.pending).toBeFalse();
+    });
+
     it("stops when picker mode takes the mouse up", () => {
       // Sticky mode makes the left button start a drag, which is what puts the
       // release into the picker's `which === 1` branch -- the one path out of
@@ -184,9 +212,7 @@ describe("column-selection", () => {
 
       await waitFrames(3);
       expect(scrolls.calls.count()).toBe(settled);
-      // The loop owns the token and drops it on the way out, so this is what
-      // says the chain ended rather than merely idling.
-      expect(mainModule.dragFrameToken).toBeNull();
+      expect(mainModule.dragFrame.pending).toBeFalse();
     });
 
     it("starts one loop per gesture, not one per press", () => {
@@ -196,14 +222,15 @@ describe("column-selection", () => {
       mainModule.toggleSticky();
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 0 }));
       element.dispatchEvent(eventAt("mousemove", { row: 0, column: 3 }, { button: 0 }));
-      const token = mainModule.dragFrameToken;
-      expect(token).toBeTruthy();
+      expect(mainModule.dragFrame.pending).toBeTrue();
 
+      const schedule = spyOn(mainModule.dragFrame, "schedule").and.callThrough();
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 3 }, { button: 2 }));
-      expect(mainModule.dragFrameToken).toBe(token);
+      expect(schedule).not.toHaveBeenCalled();
+      expect(mainModule.dragFrame.pending).toBeTrue();
 
       element.dispatchEvent(eventAt("mouseup", { row: 0, column: 3 }, { button: 2 }));
-      expect(mainModule.dragFrameToken).toBeNull();
+      expect(mainModule.dragFrame.pending).toBeFalse();
     });
 
     it("coalesces moves and resolves the latest pointer after autoscroll", async () => {
@@ -250,7 +277,7 @@ describe("column-selection", () => {
       element.dispatchEvent(move);
       await waitFrames(1);
       expect(select.calls.count()).toBe(1);
-      expect(mainModule.dragFrameToken).toBeNull();
+      expect(mainModule.dragFrame.pending).toBeFalse();
 
       select.calls.reset();
       const settledScrolls = scroll.calls.count();
@@ -272,7 +299,7 @@ describe("column-selection", () => {
 
       expect(scroll.calls.count()).toBe(3);
       expect(select.calls.count()).toBe(2);
-      expect(mainModule.dragFrameToken).toBeNull();
+      expect(mainModule.dragFrame.pending).toBeFalse();
       element.dispatchEvent(release);
     });
 
@@ -306,15 +333,16 @@ describe("column-selection", () => {
       const select = spyOn(mainModule, "selectBox");
 
       element.dispatchEvent(move);
-      expect(mainModule.dragFrameToken).toBeTruthy();
+      expect(mainModule.dragFrame.pending).toBeTrue();
       mainModule.togglePicker();
+      expect(mainModule.dragFrame.pending).toBeFalse();
       await waitFrames(2);
       element.dispatchEvent(release);
 
       expect(scroll).not.toHaveBeenCalled();
       expect(select).not.toHaveBeenCalled();
-      expect(mainModule.dragFrameToken).toBeNull();
-      expect(mainModule.dragFramePending).toBe(false);
+      expect(mainModule.dragFrame.pending).toBeFalse();
+      expect(mainModule.dragNeedsSelection).toBeFalse();
     });
 
     it("flushes only the latest queued move when mouseup beats the frame", async () => {
@@ -333,7 +361,7 @@ describe("column-selection", () => {
       expect(scroll.calls.count()).toBe(1);
       expect(select.calls.count()).toBe(1);
       expect(select.calls.argsFor(0)).toEqual([lastMove]);
-      expect(mainModule.dragFrameToken).toBeNull();
+      expect(mainModule.dragFrame.pending).toBeFalse();
     });
   });
 
@@ -517,7 +545,7 @@ describe("column-selection", () => {
       const resolve = spyOn(mainModule, "screenPositionForMouseEvent").and.callThrough();
       await waitFrames(3);
       expect(resolve.calls.count()).toBe(0);
-      expect(mainModule.dragFrameToken).toBeNull();
+      expect(mainModule.dragFrame.pending).toBeFalse();
 
       const beforeReturn = component.getScrollTop();
       window.dispatchEvent(
@@ -1076,7 +1104,7 @@ describe("column-selection", () => {
       expect(mainModule.boxCache).toBeNull();
       expect(mainModule.editorDisposable).toBeNull();
       expect(mainModule.dragging).toBe(false);
-      expect(mainModule.dragFrameToken).toBeNull();
+      expect(mainModule.dragFrame.pending).toBeFalse();
     });
 
     it("leaves the editor's own teardown to finish", () => {
