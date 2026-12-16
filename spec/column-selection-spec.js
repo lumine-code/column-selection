@@ -191,7 +191,9 @@ describe("column-selection", () => {
         const atomicTabs = editor.hasAtomicSoftTabs();
         element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
         element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 2 }));
-        await waitFrames();
+        // Establish the committed box before interrupting the queued move.
+        // A live window can deliver another pointer event between frames.
+        mainModule.processDragFrame();
         const ranges = editor.getSelectedBufferRanges();
         expect(ranges.length).toBe(2);
         element.dispatchEvent(eventAt("mousemove", { row: 1, column: 7 }, { button: 2 }));
