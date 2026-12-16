@@ -52,6 +52,7 @@ describe("column-selection", () => {
     const linesRect = element.querySelector(".lines").getBoundingClientRect();
     return new MouseEvent(type, {
       bubbles: true,
+      buttons: type === "mouseup" ? 0 : [1, 4, 2][properties.button ?? 0],
       clientX: linesRect.left + left,
       clientY: linesRect.top + top,
       ...properties,
@@ -159,6 +160,61 @@ describe("column-selection", () => {
   });
 
   describe("the drag frame loop", () => {
+    it("finishes a drag released over the status bar without swallowing the release", () => {
+      const bar = document.createElement("status-bar");
+      jasmine.attachToDOM(bar);
+      const atomicTabs = editor.hasAtomicSoftTabs();
+      element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
+      element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 2 }));
+      expect(element).toHaveClass("column-selection");
+      const release = new MouseEvent("mouseup", { button: 2, bubbles: true, cancelable: true });
+      bar.dispatchEvent(release);
+      expect(release.defaultPrevented).toBeFalse();
+      expect(editor.getSelectedBufferRanges()).toEqual([
+        [
+          [0, 2],
+          [0, 5],
+        ],
+        [
+          [1, 2],
+          [1, 5],
+        ],
+      ]);
+      expect(element).not.toHaveClass("column-selection");
+      expect(editor.hasAtomicSoftTabs()).toBe(atomicTabs);
+      expect(mainModule.editor).toBeNull();
+      expect(mainModule.dragFrame.pending).toBeFalse();
+    });
+
+    for (const reason of ["blur", "lost release"]) {
+      it(`stops a column drag on ${reason} without extending it on the next move`, async () => {
+        const atomicTabs = editor.hasAtomicSoftTabs();
+        element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
+        element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 2 }));
+        await waitFrames();
+        const ranges = editor.getSelectedBufferRanges();
+        expect(ranges.length).toBe(2);
+        element.dispatchEvent(eventAt("mousemove", { row: 1, column: 7 }, { button: 2 }));
+        if (reason === "blur") window.dispatchEvent(new FocusEvent("blur"));
+        element.dispatchEvent(
+          eventAt(
+            "mousemove",
+            { row: 1, column: 9 },
+            {
+              buttons: reason === "blur" ? 2 : 0,
+            },
+          ),
+        );
+        expect(mainModule.dragging).toBeFalse();
+        expect(mainModule.dragFrame.pending).toBeFalse();
+        expect(element).not.toHaveClass("column-selection");
+        expect(editor.hasAtomicSoftTabs()).toBe(atomicTabs);
+        expect(mainModule.editor).toBeNull();
+        await waitFrames();
+        expect(editor.getSelectedBufferRanges()).toEqual(ranges);
+      });
+    }
+
     it("ignores the old frame if the next gesture starts before the callback arrives", () => {
       const callbacks = [];
       spyOn(window, "requestAnimationFrame").and.callFake((callback) => callbacks.push(callback));

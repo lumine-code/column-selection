@@ -78,7 +78,7 @@ describe("column-selection platform mouse modifiers", () => {
       it(`${preserves ? "preserves" : "replaces"} existing selections for ${modifier} drag on ${name}`, () => {
         platform(name);
         send("mousedown", 0, 2, { button: 2, [modifier]: true });
-        send("mousemove", 1, 5, { button: 2 });
+        send("mousemove", 1, 5, { buttons: 2 });
         send("mouseup", 1, 5, { button: 2 });
         expect(editor.getSelectedBufferRanges()).toEqual(preserves ? [existing, ...box] : box);
       });
