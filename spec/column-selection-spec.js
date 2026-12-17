@@ -191,10 +191,10 @@ describe("column-selection", () => {
         const atomicTabs = editor.hasAtomicSoftTabs();
         element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
         element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 2 }));
-        // Establish the committed box before interrupting the queued move.
+        // Establish the preview before interrupting the queued move.
         // A live window can deliver another pointer event between frames.
         mainModule.processDragFrame();
-        const ranges = editor.getSelectedBufferRanges();
+        const ranges = mainModule.session.rangesForRows(0, 1);
         expect(ranges.length).toBe(2);
         element.dispatchEvent(eventAt("mousemove", { row: 1, column: 7 }, { button: 2 }));
         if (reason === "blur") window.dispatchEvent(new FocusEvent("blur"));
@@ -403,6 +403,45 @@ describe("column-selection", () => {
       expect(mainModule.dragNeedsSelection).toBeFalse();
     });
 
+    it("flushes a pending move when typing beats the first frame", async () => {
+      useLines(8);
+      element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
+      element.dispatchEvent(eventAt("mousemove", { row: 3, column: 5 }, { button: 2 }));
+      await editor.insertText("x");
+      expect(mainModule.session).toBeNull();
+      expect(mainModule.dragFrame.pending).toBeFalse();
+      expect(editor.getCursorCount()).toBe(4);
+      expect(editor.lineTextForBufferRow(3)).toBe("01x56789");
+    });
+
+    it("owns sticky presses inside a line and frees the preview on deactivation", async () => {
+      useLines(8);
+      mainModule.toggleSticky();
+      editor.setSelectedBufferRanges([
+        [
+          [0, 0],
+          [0, 1],
+        ],
+        [
+          [2, 4],
+          [2, 5],
+        ],
+      ]);
+      const old = editor.getSelectedBufferRanges();
+      const lines = element.querySelector(".lines");
+      const native = spyOn(component, "handleMouseDragUntilMouseUp").and.callThrough();
+      lines.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 0, detail: 1 }));
+      lines.dispatchEvent(eventAt("mousemove", { row: 3, column: 5 }, { button: 0 }));
+      mainModule.processDragFrame();
+      expect(native).not.toHaveBeenCalled();
+      expect(editor.getSelectedBufferRanges()).toEqual(old);
+      expect(mainModule.session).toBeTruthy();
+      await lumine.packages.deactivatePackage("column-selection");
+      expect(editor.columnSelection).toBeNull();
+      expect(editor.getSelectedBufferRanges()).toEqual(old);
+      expect(element).not.toHaveClass("column-selection");
+    });
+
     it("flushes only the latest queued move when mouseup beats the frame", async () => {
       const firstMove = eventAt("mousemove", { row: 1, column: 4 }, { button: 2 });
       const lastMove = eventAt("mousemove", { row: 2, column: 6 }, { button: 2 });
@@ -424,7 +463,7 @@ describe("column-selection", () => {
   });
 
   describe("merging", () => {
-    it("leaves the box's rows unmerged until the gesture ends", () => {
+    it("keeps the sticky anchor until the preview is committed", () => {
       useLines(6);
       editor.setCursorScreenPosition([0, 0]);
       mainModule.toggleSticky();
@@ -433,10 +472,8 @@ describe("column-selection", () => {
         eventAt("mousedown", { row: 3, column: 5 }, { button: 0, shiftKey: true }),
       );
 
-      // The anchor's own empty selection is preserved alongside the box, and
-      // the box's first row starts on top of it. Nothing resolves that while
-      // the gesture is running.
-      expect(editor.getSelections().length).toBe(5);
+      expect(editor.getCursorCount()).toBe(1);
+      expect(mainModule.session.rangesForRows(0, 3).length).toBe(4);
       expect(editor.getSelectedBufferRanges()[0]).toEqual([
         [0, 0],
         [0, 0],
@@ -492,8 +529,13 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mousemove", { row: 3, column: 6 }, { button: 2 }));
       await waitFrames(1);
 
-      // Four box rows plus the selection the gesture was told to keep.
-      expect(editor.getSelections().length).toBe(5);
+      expect(editor.getSelectedBufferRanges()).toEqual([
+        [
+          [1, 0],
+          [1, 10],
+        ],
+      ]);
+      expect(mainModule.session.rangesForRows(0, 3).length).toBe(4);
 
       element.dispatchEvent(eventAt("mouseup", { row: 3, column: 6 }, { button: 2 }));
 
@@ -540,6 +582,20 @@ describe("column-selection", () => {
       component.updateSync();
 
       expect(component.getScrollTop()).toBeGreaterThan(0);
+    });
+
+    it("cancels a picker whose first corner disappeared between clicks", () => {
+      useLines(8);
+      mainModule.togglePicker();
+      element.dispatchEvent(eventAt("mouseup", { row: 3, column: 2 }, { button: 0 }));
+      expect(mainModule.pickerFlag).toBe(1);
+      editor.setText("short");
+      component.updateSync();
+      expect(mainModule.pickerFlag).toBeFalse();
+      expect(mainModule.editorDisposable).toBeNull();
+      expect(mainModule.session).toBeNull();
+      element.dispatchEvent(eventAt("mouseup", { row: 0, column: 3 }, { button: 0 }));
+      expect(editor.getCursorCount()).toBe(1);
     });
 
     it("completes a picker box without moving the viewport", () => {
@@ -684,7 +740,7 @@ describe("column-selection", () => {
     });
   });
 
-  describe("reusing the previous frame's box", () => {
+  describe("previewing a box", () => {
     // Autoscroll is stubbed inert so nothing moves the viewport between the
     // scripted frames, which is what makes the translation counts exact.
     beforeEach(() => {
@@ -703,73 +759,44 @@ describe("column-selection", () => {
       expect(count).toHaveBeenCalled();
       expect(copy).not.toHaveBeenCalled();
       expect(mainModule.mouseStart).toEqual(editor.getLastCursor().getScreenPosition());
-      mainModule.restoreEditorPresentation();
       mainModule.finishGesture();
     });
 
-    it("keeps a preserved prefix through width changes and repairs an external edit at the same corner", () => {
-      useLines(12);
-      const saved = [
-        [10, 0],
-        [10, 3],
-      ];
-      editor.setSelectedBufferRange(saved, { reversed: true, autoscroll: false });
-      mainModule.setEditor(editor);
-      mainModule.saveSelections(true);
-      mainModule.dragging = true;
-      mainModule.mouseStart = { row: 0, column: 2 };
-      mainModule.mouseEnd = { row: 6, column: 5 };
-      mainModule.selectBox();
-      const preserved = editor.getSelections()[0];
-      const write = spyOn(preserved, "setBufferRange").and.callThrough();
-      const destroy = spyOn(editor, "destroySelections").and.callThrough();
-      mainModule.mouseEnd = { row: 6, column: 7 };
-      mainModule.selectBox();
-      expect(write).not.toHaveBeenCalled();
-      expect(destroy).not.toHaveBeenCalled();
-      expect(editor.getCursorCount()).toBe(8);
-
-      preserved.setBufferRange(
-        [
-          [10, 4],
-          [10, 7],
-        ],
-        { autoscroll: false, reversed: false },
-      );
-      write.calls.reset();
-      spyOn(mainModule, "screenPositionForMouseEvent").and.returnValue(mainModule.mouseEnd);
-      mainModule.selectBox({});
-      expect(write).toHaveBeenCalledTimes(1);
-      expect(preserved.getBufferRange()).toEqual(saved);
-      expect(preserved.isReversed()).toBeTrue();
-      mainModule.finishGesture();
-    });
-
-    it("lands exactly where computing every row from scratch lands", async () => {
+    it("leaves a replacement selection alone when another command cancels the preview", async () => {
       useLines(10);
-      element.dispatchEvent(eventAt("mousedown", { row: 4, column: 4 }, { button: 2 }));
-
-      // Grow, shrink, a flip across the anchor, a descending grow, and a
-      // column change: every move the cache can and cannot absorb.
-      const legs = [
-        { row: 8, column: 7 },
-        { row: 6, column: 7 },
-        { row: 1, column: 7 },
-        { row: 0, column: 7 },
-        { row: 3, column: 2 },
+      element.dispatchEvent(
+        eventAt("mousedown", { row: 1, column: 2 }, { button: 2, ctrlKey: true, metaKey: true }),
+      );
+      element.dispatchEvent(eventAt("mousemove", { row: 5, column: 6 }, { button: 2 }));
+      await waitFrames(1);
+      const replacement = [
+        [7, 1],
+        [7, 4],
       ];
-      for (const leg of legs) {
-        element.dispatchEvent(eventAt("mousemove", leg, { button: 2 }));
-        await waitFrames(1);
-        // The oracle knows nothing about the cache, which is the point.
-        const expected = mainModule.rangesForBox(mainModule.mouseStart, mainModule.mouseEnd);
-        expect(editor.getSelectedBufferRanges()).toEqual(expected);
-      }
+      editor.setSelectedBufferRange(replacement, { reversed: true });
+      expect(mainModule.session).toBeNull();
+      element.dispatchEvent(eventAt("mouseup", { row: 5, column: 6 }, { button: 2 }));
+      expect(editor.getSelectedBufferRanges()).toEqual([replacement]);
+      expect(editor.getLastSelection().isReversed()).toBeTrue();
+    });
 
-      expect(editor.getSelections().every((selection) => selection.isReversed())).toBe(true);
+    it("tracks changes of direction without publishing intermediate selections", async () => {
+      useLines(10);
+      const initial = editor.getSelectedBufferRanges();
+      element.dispatchEvent(eventAt("mousedown", { row: 4, column: 4 }, { button: 2 }));
+      for (const [row, column] of [
+        [8, 7],
+        [6, 7],
+        [1, 7],
+        [0, 7],
+        [3, 2],
+      ]) {
+        element.dispatchEvent(eventAt("mousemove", { row, column }, { button: 2 }));
+        await waitFrames(1);
+        expect(editor.getSelectedBufferRanges()).toEqual(initial);
+        expect(mainModule.session.rangesForRows(0, 9).length).toBe(Math.abs(row - 4) + 1);
+      }
       element.dispatchEvent(eventAt("mouseup", { row: 3, column: 2 }, { button: 2 }));
-      // Creation order: a descending box walks from the anchor down, so row 4
-      // was written before row 3.
       expect(editor.getSelectedBufferRanges()).toEqual([
         [
           [4, 2],
@@ -780,37 +807,68 @@ describe("column-selection", () => {
           [3, 4],
         ],
       ]);
+      expect(editor.getSelections().every((s) => s.isReversed())).toBeTrue();
     });
 
-    it("translates only the rows the pointer newly crossed", async () => {
-      useLines(20);
-      element.dispatchEvent(eventAt("mousedown", { row: 1, column: 2 }, { button: 2 }));
-      element.dispatchEvent(eventAt("mousemove", { row: 4, column: 6 }, { button: 2 }));
-      await waitFrames(1);
-
+    it("measures only rendered rows when resizing a tall preview", () => {
+      useLines(10000);
+      mainModule.setEditor(editor);
+      mainModule.dragging = true;
+      mainModule.mouseStart = { row: 0, column: 2 };
       const translate = spyOn(editor, "bufferRangesForScreenColumnBlock").and.callThrough();
-      element.dispatchEvent(eventAt("mousemove", { row: 6, column: 6 }, { button: 2 }));
-      await waitFrames(1);
-
-      expect(translate.calls.count()).toBe(1);
-      expect(translate.calls.argsFor(0).slice(0, 2)).toEqual([5, 6]);
-      expect(editor.getSelections().length).toBe(6);
-      element.dispatchEvent(eventAt("mouseup", { row: 6, column: 6 }, { button: 2 }));
+      const add = spyOn(editor, "addSelectionForBufferRange").and.callThrough();
+      for (const column of [2, 6, 3]) {
+        mainModule.mouseEnd = { row: 9999, column };
+        mainModule.selectBox();
+        component.updateSync();
+        expect(component.decorationsToRender.cursors.length).toBeGreaterThan(1);
+        expect(component.decorationsToMeasure.highlights.length > 0).toBe(column !== 2);
+      }
+      expect(translate).toHaveBeenCalled();
+      for (const [first, last] of translate.calls.allArgs()) {
+        expect(last - first).toBeLessThan(
+          component.getRenderedEndRow() - component.getRenderedStartRow(),
+        );
+      }
+      expect(add).not.toHaveBeenCalled();
+      expect(editor.getCursorCount()).toBe(1);
+      mainModule.resetGesture();
     });
 
-    it("leaves the selections it already wrote alone", async () => {
-      useLines(20);
-      element.dispatchEvent(eventAt("mousedown", { row: 1, column: 2 }, { button: 2 }));
-      element.dispatchEvent(eventAt("mousemove", { row: 4, column: 6 }, { button: 2 }));
-      await waitFrames(1);
+    it("commits offscreen rows after the viewport moves during a drag", () => {
+      element.setUpdatedSynchronously(false);
+      useLines(10000);
+      component.setScrollTop(0);
+      component.updateSync();
+      element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
+      component.setScrollTop(9994 * lineHeight);
+      component.updateSync();
+      element.dispatchEvent(eventAt("mousemove", { row: 9999, column: 5 }, { button: 2 }));
+      mainModule.processDragFrame();
+      component.updateSync();
+      expect(editor.getCursorCount()).toBe(1);
+      expect(component.decorationsToMeasure.highlights.length).toBeGreaterThan(0);
+      element.dispatchEvent(eventAt("mouseup", { row: 9999, column: 5 }, { button: 2 }));
+      expect(editor.getCursorCount()).toBe(10000);
+      expect(editor.getLastCursor().getBufferPosition()).toEqual([9999, 5]);
+      expect(editor.getSelections()[5000].getBufferRange()).toEqual([
+        [5000, 2],
+        [5000, 5],
+      ]);
+    });
 
-      const untouched = spyOn(editor.getSelections()[1], "setBufferRange").and.callThrough();
-      element.dispatchEvent(eventAt("mousemove", { row: 6, column: 6 }, { button: 2 }));
+    it("commits once before typing and ignores the remaining drag", async () => {
+      useLines(8);
+      element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
+      element.dispatchEvent(eventAt("mousemove", { row: 3, column: 5 }, { button: 2 }));
       await waitFrames(1);
-
-      expect(untouched.calls.count()).toBe(0);
-      expect(editor.getSelections().length).toBe(6);
-      element.dispatchEvent(eventAt("mouseup", { row: 6, column: 6 }, { button: 2 }));
+      await editor.insertText("x");
+      expect(mainModule.dragging).toBeFalse();
+      expect(mainModule.session).toBeNull();
+      element.dispatchEvent(eventAt("mouseup", { row: 4, column: 6 }, { button: 2 }));
+      expect(editor.getCursorCount()).toBe(4);
+      expect(editor.lineTextForBufferRow(3)).toBe("01x56789");
+      expect(editor.lineTextForBufferRow(4)).toBe("0123456789");
     });
 
     it("grows past a preserved selection without rewriting it", async () => {
@@ -879,7 +937,7 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAtPixel("mousemove", overEmptyRows, { button: 2 }));
       await waitFrames(1);
 
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      expect(mainModule.session.rangesForRows(0, 5)).toEqual([
         [
           [0, 0],
           [0, 0],
@@ -894,24 +952,20 @@ describe("column-selection", () => {
         ],
       ]);
 
-      // One row further sits real text: the bucket flips and the bare cursors
-      // retroactively drop out, which only the full walk decides correctly.
       element.dispatchEvent(
         eventAt("mousemove", { row: 3, column: 6, offset: 0.2 }, { button: 2 }),
       );
       await waitFrames(1);
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      expect(mainModule.session.rangesForRows(0, 5)).toEqual([
         [
           [3, 0],
           [3, 6],
         ],
       ]);
 
-      // And back: trimming the only kept row empties the cache, and the rows
-      // the walk discarded on the way out become the box again.
       element.dispatchEvent(eventAtPixel("mousemove", overEmptyRows, { button: 2 }));
       await waitFrames(1);
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      expect(mainModule.session.rangesForRows(0, 5)).toEqual([
         [
           [0, 0],
           [0, 0],
@@ -928,14 +982,12 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAtPixel("mouseup", overEmptyRows, { button: 2 }));
     });
 
-    it("recomputes every row after the buffer changes under the drag", async () => {
+    it("cancels the preview when the document changes under the gesture", async () => {
       useLines(8);
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
       element.dispatchEvent(eventAt("mousemove", { row: 3, column: 6 }, { button: 2 }));
       await waitFrames(1);
-
-      // The edit drifts row 1's selection marker right by two columns, so the
-      // final assertion is meaningful only if the next frame rewrites it.
+      expect(mainModule.session).toBeTruthy();
       editor.setTextInBufferRange(
         [
           [1, 0],
@@ -943,72 +995,31 @@ describe("column-selection", () => {
         ],
         "XX",
       );
-      component.updateSync();
-      expect(mainModule.boxCache).toBeNull();
-
-      element.dispatchEvent(eventAt("mousemove", { row: 4, column: 6 }, { button: 2 }));
-      await waitFrames(1);
-      expect(editor.getSelectedBufferRanges()).toEqual([
-        [
-          [0, 2],
-          [0, 6],
-        ],
-        [
-          [1, 2],
-          [1, 6],
-        ],
-        [
-          [2, 2],
-          [2, 6],
-        ],
-        [
-          [3, 2],
-          [3, 6],
-        ],
-        [
-          [4, 2],
-          [4, 6],
-        ],
-      ]);
+      expect(mainModule.session).toBeNull();
+      expect(mainModule.dragging).toBeFalse();
       element.dispatchEvent(eventAt("mouseup", { row: 4, column: 6 }, { button: 2 }));
+      expect(editor.getCursorCount()).toBe(1);
     });
 
-    it("rebuilds the box after something else consolidates its selections", async () => {
+    it("cancels when an external command consolidates existing cursors", async () => {
       useLines(8);
+      editor.setSelectedBufferRanges([
+        [
+          [0, 1],
+          [0, 1],
+        ],
+        [
+          [2, 1],
+          [2, 1],
+        ],
+      ]);
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
       element.dispatchEvent(eventAt("mousemove", { row: 3, column: 6 }, { button: 2 }));
       await waitFrames(1);
-      expect(editor.getSelections().length).toBe(4);
-
-      // The escape keystroke's path: everything but the last selection dies.
+      expect(mainModule.session).toBeTruthy();
       editor.consolidateSelections();
-      expect(mainModule.boxCache).toBeNull();
-
-      element.dispatchEvent(eventAt("mousemove", { row: 4, column: 6 }, { button: 2 }));
-      await waitFrames(1);
-      expect(editor.getSelectedBufferRanges()).toEqual([
-        [
-          [0, 2],
-          [0, 6],
-        ],
-        [
-          [1, 2],
-          [1, 6],
-        ],
-        [
-          [2, 2],
-          [2, 6],
-        ],
-        [
-          [3, 2],
-          [3, 6],
-        ],
-        [
-          [4, 2],
-          [4, 6],
-        ],
-      ]);
-      element.dispatchEvent(eventAt("mouseup", { row: 4, column: 6 }, { button: 2 }));
+      expect(mainModule.session).toBeNull();
+      expect(editor.getCursorCount()).toBe(1);
     });
 
     it("keeps a leftward box reversed while it grows", async () => {
@@ -1019,6 +1030,7 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mousemove", { row: 5, column: 2 }, { button: 2 }));
       await waitFrames(1);
 
+      element.dispatchEvent(eventAt("mouseup", { row: 5, column: 2 }, { button: 2 }));
       expect(editor.getSelections().length).toBe(6);
       expect(editor.getSelections().every((selection) => selection.isReversed())).toBe(true);
       expect(editor.getSelectedBufferRanges()).toEqual([
@@ -1047,7 +1059,6 @@ describe("column-selection", () => {
           [5, 6],
         ],
       ]);
-      element.dispatchEvent(eventAt("mouseup", { row: 5, column: 2 }, { button: 2 }));
     });
 
     it("selects nothing while the box is past every line's end", async () => {
@@ -1058,10 +1069,7 @@ describe("column-selection", () => {
         [0, 0],
       ]);
 
-      // Both corners resolve past the short lines, so every row clips to the
-      // line end without touching either box column: no row qualifies, the
-      // frame keeps the previous selections, and nothing is cached for a
-      // later frame to measure a delta against.
+      // No row reaches either edge. The original selection must survive commit.
       const right = 5.2 * charWidth;
       element.dispatchEvent(
         eventAtPixel("mousedown", { top: lineHeight / 2, left: right }, { button: 2 }),
@@ -1076,12 +1084,18 @@ describe("column-selection", () => {
             [0, 0],
           ],
         ]);
-        expect(mainModule.boxCache).toBeNull();
+        expect(editor.getCursorCount()).toBe(1);
         await waitFrames(1);
       }
       element.dispatchEvent(
         eventAtPixel("mouseup", { top: 2.5 * lineHeight, left: right }, { button: 2 }),
       );
+      expect(editor.getSelectedBufferRanges()).toEqual([
+        [
+          [0, 0],
+          [0, 0],
+        ],
+      ]);
     });
   });
 
@@ -1139,7 +1153,12 @@ describe("column-selection", () => {
         ],
       ];
       for (const [start, end] of boxes) {
-        expect(mainModule.rangesForBox(start, end)).toEqual(referenceRangesForBox(start, end));
+        const session = editor.beginColumnSelection(start);
+        session.update(end);
+        const ranges = session.rangesForRows(0, editor.getLastScreenRow());
+        if (start.row > end.row) ranges.reverse();
+        expect(ranges).toEqual(referenceRangesForBox(start, end));
+        session.cancel();
       }
     });
   });
@@ -1159,7 +1178,7 @@ describe("column-selection", () => {
     it("lets go of the editor", () => {
       startGestureAndDestroy();
       expect(mainModule.editor).toBeNull();
-      expect(mainModule.boxCache).toBeNull();
+      expect(mainModule.session).toBeNull();
       expect(mainModule.editorDisposable).toBeNull();
       expect(mainModule.dragging).toBe(false);
       expect(mainModule.dragFrame.pending).toBeFalse();

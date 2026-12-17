@@ -25,6 +25,8 @@ Commands available in `lumine-workspace`:
 
 ## Usage
 
+While you drag, the editor previews the rectangle and keeps your current selections until you release the mouse. Overview maps show which rows will receive cursors, and the navigation panel highlights the sections containing them. Typing, clipboard actions, Backspace and Delete apply to the preview immediately. An external edit or a change to the editor’s line layout cancels the preview.
+
 Sticky mode applies column selection to mouse gestures until the mode is disabled. Picker mode uses the first click as one corner of the selection and the second click as the opposite corner.
 
 Left-click the status bar icon to toggle sticky mode, or middle-click it to toggle picker mode. Right-click opens a menu with both switches. The tooltip shows the current modes and the primary action.
