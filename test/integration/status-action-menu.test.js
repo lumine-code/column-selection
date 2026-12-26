@@ -1,17 +1,14 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
+const { formatKeystroke } = require("lumine");
+
 describe("column-selection status actions", () => {
-  const { createRequire } = require("node:module");
-  const coreRequire = createRequire(
-    require("node:path").join(lumine.application.getResourcePath(), "package.json"),
-  );
-  const { humanizeKeystroke } = coreRequire("@lumine-code/underscore-plus");
   const primary = process.platform === "darwin" ? "cmd" : "ctrl";
   const stickyStroke = `${primary}-k q`;
   const pickerStroke = `${primary}-k shift-q`;
   let main, resources, window;
   const commands = () => lumine.contextMenu.templateForElement(resources.widget);
-  const shortcuts = () => [humanizeKeystroke(stickyStroke), humanizeKeystroke(pickerStroke)];
+  const shortcuts = () => [formatKeystroke(stickyStroke), formatKeystroke(pickerStroke)];
   const popupLabels = (target) => {
     const popup = lumine.contextMenu.show(target, lumine.contextMenu.templateForElement(target));
     try {
@@ -93,7 +90,7 @@ describe("column-selection status actions", () => {
   it("shows the primary global shortcut before an editor is opened", async () => {
     const [tooltip] = lumine.tooltips.findTooltips(resources.widget);
     assert.equal(tooltip.options.keyBindingTarget, window.getElement());
-    assert.ok(tooltip.getTitle().includes(humanizeKeystroke(stickyStroke)));
+    assert.ok(tooltip.getTitle().includes(formatKeystroke(stickyStroke)));
     await lumine.workspace.open();
     assert.equal(tooltip.options.keyBindingTarget, window.getElement());
     assert.ok(tooltip.getTitle().includes("keystroke"));
@@ -234,7 +231,7 @@ describe("column-selection status actions", () => {
       lumine.contextMenu.templateForElement(remote.widget).map((item) => item.keyBindingLabel);
     try {
       extra.getElement().focus();
-      const expected = [humanizeKeystroke("ctrl-alt-q"), humanizeKeystroke("ctrl-alt-p")];
+      const expected = [formatKeystroke("ctrl-alt-q"), formatKeystroke("ctrl-alt-p")];
       assert.deepEqual(labels(), expected);
       assert.deepEqual(popupLabels(remote.widget), expected);
       assert.deepEqual(
