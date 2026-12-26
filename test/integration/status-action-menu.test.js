@@ -1,3 +1,6 @@
+const { isDeepStrictEqual } = require("node:util");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("column-selection status actions", () => {
   const { createRequire } = require("node:module");
   const coreRequire = createRequire(
@@ -22,9 +25,8 @@ describe("column-selection status actions", () => {
     }
   };
   beforeEach(async () => {
-    jasmine.useRealClock();
     window = lumine.workspace.getMainWindow();
-    jasmine.attachToDOM(window.getElement());
+    globalThis.attachToDOM(window.getElement());
     window.getElement().focus();
     await lumine.packages.activatePackage("status-bar");
     main = (await lumine.packages.activatePackage("column-selection")).mainModule;
@@ -32,102 +34,119 @@ describe("column-selection status actions", () => {
     resources = Array.from(main.statusBarConnections.values()).find(
       (connection) => connection.context.window === window,
     );
-    expect(resources.widget.closest("status-bar")).not.toBeNull();
-    expect(resources.widget.isConnected).toBeTrue();
+    assert.notEqual(resources.widget.closest("status-bar"), null);
+    assert.equal(resources.widget.isConnected, true);
   });
   afterEach(async () => {
     main.destroyStatusBarConnection(resources);
     await lumine.packages.deactivatePackage("column-selection");
     await lumine.packages.deactivatePackage("status-bar");
   });
-  it("offers independent checked actions and leaves right-click free", () => {
+  it("offers independent checked actions and leaves right-click free", (t) => {
     const element = resources.widget;
-    expect(element.matches("button.column-selection-icon")).toBe(true);
-    expect(element.getAttribute("aria-label")).toBe("Column Selection Sticky Mode");
-    expect(element.getAttribute("aria-pressed")).toBe("false");
-    expect(commands().map((item) => item.command)).toEqual([
-      "column-selection:sticky",
-      "column-selection:picker",
-    ]);
-    const dispatch = spyOn(lumine.commands, "dispatch").and.callThrough();
+    assert.equal(element.matches("button.column-selection-icon"), true);
+    assert.equal(element.getAttribute("aria-label"), "Column Selection Sticky Mode");
+    assert.equal(element.getAttribute("aria-pressed"), "false");
+    assert.deepEqual(
+      commands().map((item) => item.command),
+      ["column-selection:sticky", "column-selection:picker"],
+    );
+    const dispatch = t.mock.method(lumine.commands, "dispatch");
     const [tooltip] = lumine.tooltips.findTooltips(element);
-    expect(tooltip.options.keyBindingCommand).toBe("column-selection:sticky");
-    expect(tooltip.options.keyBindingExtra).toBeUndefined();
-    expect(tooltip.getTitle()).toContain("Click to toggle sticky mode.");
-    expect(tooltip.getTitle()).not.toContain("LMB");
-    expect(tooltip.getTitle()).not.toContain("MMB");
+    assert.equal(tooltip.options.keyBindingCommand, "column-selection:sticky");
+    assert.equal(tooltip.options.keyBindingExtra, undefined);
+    assert.ok(tooltip.getTitle().includes("Click to toggle sticky mode."));
+    assert.ok(!tooltip.getTitle().includes("LMB"));
+    assert.ok(!tooltip.getTitle().includes("MMB"));
     const press = new MouseEvent("mousedown", { button: 0, cancelable: true });
     element.dispatchEvent(press);
-    expect(press.defaultPrevented).toBe(true);
+    assert.equal(press.defaultPrevented, true);
     element.dispatchEvent(new MouseEvent("auxclick", { button: 2 }));
-    expect(main.stickyFlag).toBe(false);
-    expect(main.pickerFlag).toBe(false);
-    expect(dispatch).not.toHaveBeenCalled();
+    assert.equal(main.stickyFlag, false);
+    assert.equal(main.pickerFlag, false);
+    assert.equal(dispatch.mock.callCount(), 0);
     element.click();
     element.dispatchEvent(new MouseEvent("auxclick", { button: 1 }));
-    expect(dispatch.calls.allArgs().map(([, command]) => command)).toEqual(
+    assert.deepEqual(
+      dispatch.mock.calls.map((call) => call.arguments).map(([, command]) => command),
       commands().map((item) => item.command),
     );
-    expect(commands().map((item) => item.checked)).toEqual([true, true]);
-    expect(element.getAttribute("aria-pressed")).toBe("true");
-    expect(tooltip.getTitle()).toContain("Sticky on, picker on.");
+    assert.deepEqual(
+      commands().map((item) => item.checked),
+      [true, true],
+    );
+    assert.equal(element.getAttribute("aria-pressed"), "true");
+    assert.ok(tooltip.getTitle().includes("Sticky on, picker on."));
     lumine.commands.dispatch(element, "column-selection:picker");
-    expect(commands().map((item) => item.checked)).toEqual([true, false]);
+    assert.deepEqual(
+      commands().map((item) => item.checked),
+      [true, false],
+    );
   });
   it("removes the menu when its tile resources are retired", () => {
     const element = resources.widget;
     main.destroyStatusBarConnection(resources);
-    expect(lumine.contextMenu.templateForElement(element)).toEqual([]);
+    assert.deepEqual(lumine.contextMenu.templateForElement(element), []);
     element.click();
-    expect(main.stickyFlag).toBe(false);
+    assert.equal(main.stickyFlag, false);
   });
 
   it("shows the primary global shortcut before an editor is opened", async () => {
     const [tooltip] = lumine.tooltips.findTooltips(resources.widget);
-    expect(tooltip.options.keyBindingTarget).toBe(window.getElement());
-    expect(tooltip.getTitle()).toContain(humanizeKeystroke(stickyStroke));
+    assert.equal(tooltip.options.keyBindingTarget, window.getElement());
+    assert.ok(tooltip.getTitle().includes(humanizeKeystroke(stickyStroke)));
     await lumine.workspace.open();
-    expect(tooltip.options.keyBindingTarget).toBe(window.getElement());
-    expect(tooltip.getTitle()).toContain("keystroke");
-    expect(tooltip.getTitle()).not.toContain("MMB");
+    assert.equal(tooltip.options.keyBindingTarget, window.getElement());
+    assert.ok(tooltip.getTitle().includes("keystroke"));
+    assert.ok(!tooltip.getTitle().includes("MMB"));
   });
 
   it("renders both global shortcuts in the real status popup with or without an editor", async () => {
-    expect(commands().map((item) => item.keyBindingLabel)).toEqual(shortcuts());
-    expect(popupLabels(resources.widget)).toEqual(shortcuts());
+    assert.deepEqual(
+      commands().map((item) => item.keyBindingLabel),
+      shortcuts(),
+    );
+    assert.deepEqual(popupLabels(resources.widget), shortcuts());
     const editor = await lumine.workspace.open();
-    expect(commands().map((item) => item.keyBindingLabel)).toEqual(shortcuts());
-    expect(
+    assert.deepEqual(
+      commands().map((item) => item.keyBindingLabel),
+      shortcuts(),
+    );
+    assert.deepEqual(
       lumine.contextMenu
         .templateForElement(resources.widget.querySelector(".icon"))
         .map((item) => item.keyBindingLabel),
-    ).toEqual(shortcuts());
-    expect(popupLabels(resources.widget.querySelector(".icon"))).toEqual(shortcuts());
+      shortcuts(),
+    );
+    assert.deepEqual(popupLabels(resources.widget.querySelector(".icon")), shortcuts());
     await lumine.workspace.getActivePane().destroyItem(editor, true);
     window.getElement().focus();
-    expect(commands().map((item) => item.keyBindingLabel)).toEqual(shortcuts());
-    expect(popupLabels(resources.widget)).toEqual(shortcuts());
+    assert.deepEqual(
+      commands().map((item) => item.keyBindingLabel),
+      shortcuts(),
+    );
+    assert.deepEqual(popupLabels(resources.widget), shortcuts());
   });
 
   it("arms both global modes from the real status popup before opening an editor", async () => {
-    expect(lumine.workspace.getTextEditors()).toEqual([]);
+    assert.deepEqual(lumine.workspace.getTextEditors(), []);
     for (const index of [0, 1]) {
       const popup = lumine.contextMenu.show(resources.widget, commands());
       popup.element.querySelectorAll('[role="menuitemcheckbox"]')[index].click();
-      expect(popup.closed).toBeTrue();
+      assert.equal(popup.closed, true);
       await flushMicrotasks();
     }
-    expect(main.stickyFlag).toBeTrue();
-    expect(main.pickerFlag).toBeTrue();
+    assert.equal(main.stickyFlag, true);
+    assert.equal(main.pickerFlag, true);
   });
 
-  it("dispatches each global shortcut from an empty workspace, a sidebar and a mini editor", () => {
+  it("dispatches each global shortcut from an empty workspace, a sidebar and a mini editor", (t) => {
     const sidebar = document.createElement("button");
     lumine.workspace.getLeftDock().getElement().appendChild(sidebar);
     const mini = lumine.workspace.buildTextEditor({ mini: true });
     window.getElement().appendChild(mini.getElement());
-    const sticky = spyOn(main, "toggleSticky").and.callThrough();
-    const picker = spyOn(main, "togglePicker").and.callThrough();
+    const sticky = t.mock.method(main, "toggleSticky");
+    const picker = t.mock.method(main, "togglePicker");
     try {
       for (const target of [window.getElement(), sidebar, mini.getElement()]) {
         for (const [stroke, command] of [
@@ -135,15 +154,15 @@ describe("column-selection status actions", () => {
           [pickerStroke, "column-selection:picker"],
         ]) {
           const binding = lumine.keymaps.findKeyBindings({ keystrokes: stroke, target })[0];
-          expect(binding.selector).toBe("lumine-workspace");
-          expect(binding.command).toBe(command);
+          assert.equal(binding.selector, "lumine-workspace");
+          assert.equal(binding.command, command);
           if (binding.command === command) lumine.commands.dispatch(target, binding.command);
         }
       }
-      expect(sticky).toHaveBeenCalledTimes(3);
-      expect(picker).toHaveBeenCalledTimes(3);
-      expect(main.stickyFlag).toBeTrue();
-      expect(main.pickerFlag).toBeTrue();
+      assert.equal(sticky.mock.callCount(), 3);
+      assert.equal(picker.mock.callCount(), 3);
+      assert.equal(main.stickyFlag, true);
+      assert.equal(main.pickerFlag, true);
     } finally {
       mini.destroy();
       mini.getElement().remove();
@@ -154,9 +173,9 @@ describe("column-selection status actions", () => {
   it("keeps the literal global shortcuts available outside editors", () => {
     const lookup = (keystrokes) =>
       lumine.keymaps.findKeyBindings({ keystrokes, target: window.getElement() })[0];
-    expect(lookup(stickyStroke).command).toBe("column-selection:sticky");
-    expect(lookup(pickerStroke).command).toBe("column-selection:picker");
-    expect(lookup(`${primary}-q`).command).toBe("application:quit");
+    assert.equal(lookup(stickyStroke).command, "column-selection:sticky");
+    assert.equal(lookup(pickerStroke).command, "column-selection:picker");
+    assert.equal(lookup(`${primary}-q`).command, "application:quit");
   });
 
   it("renders both application-menu aliases when invoked from a dock instead of an editor", () => {
@@ -168,7 +187,7 @@ describe("column-selection status actions", () => {
     dock.getElement().appendChild(button);
     dock.show();
     button.focus();
-    expect(document.activeElement).toBe(button);
+    assert.equal(document.activeElement, button);
     try {
       for (const contribution of menu) {
         const popup = lumine.menu.showPopup({
@@ -177,12 +196,13 @@ describe("column-selection status actions", () => {
           template: contribution.submenu[0].submenu,
         });
         try {
-          expect(
+          assert.deepEqual(
             Array.from(
               popup.element.querySelectorAll(".menu-item-keystroke"),
               (element) => element.textContent,
             ),
-          ).toEqual(shortcuts());
+            shortcuts(),
+          );
         } finally {
           popup.close({ cancelled: true, restoreFocus: false });
         }
@@ -199,7 +219,7 @@ describe("column-selection status actions", () => {
     const remote = Array.from(main.statusBarConnections.values()).find(
       (connection) => connection.context.window === extra,
     );
-    expect(remote.widget.closest("status-bar")).not.toBeNull();
+    assert.notEqual(remote.widget.closest("status-bar"), null);
     extra.getElement().classList.add("column-selection-spec-user-window");
     const userMap = lumine.keymaps.add(
       "column-selection-spec-user-window",
@@ -216,17 +236,20 @@ describe("column-selection status actions", () => {
     try {
       extra.getElement().focus();
       const expected = [humanizeKeystroke("ctrl-alt-q"), humanizeKeystroke("ctrl-alt-p")];
-      expect(labels()).toEqual(expected);
-      expect(popupLabels(remote.widget)).toEqual(expected);
-      expect(commands().map((item) => item.keyBindingLabel)).toEqual(shortcuts());
+      assert.deepEqual(labels(), expected);
+      assert.deepEqual(popupLabels(remote.widget), expected);
+      assert.deepEqual(
+        commands().map((item) => item.keyBindingLabel),
+        shortcuts(),
+      );
       const [tooltip] = lumine.tooltips.findTooltips(remote.widget);
-      expect(tooltip.getTitle()).toContain(expected[0]);
+      assert.ok(tooltip.getTitle().includes(expected[0]));
       const editor = lumine.workspace.buildTextEditor();
       extra.getEditorContainer().getActivePane().activateItem(editor);
       editor.getElement().focus();
-      expect(labels()).toEqual(expected);
+      assert.deepEqual(labels(), expected);
       lumine.commands.dispatch(remote.widget, "column-selection:picker");
-      expect(main.pickerFlag).toBeTrue();
+      assert.equal(main.pickerFlag, true);
     } finally {
       userMap.dispose();
       extra.getElement().classList.remove("column-selection-spec-user-window");
@@ -234,24 +257,24 @@ describe("column-selection status actions", () => {
     }
   });
 
-  it("keeps status controls reachable while a picker corner is pending", async () => {
+  it("keeps status controls reachable while a picker corner is pending", async (t) => {
     const editor = await lumine.workspace.open();
     main.setEditor(editor);
     main.pickerFlag = 1;
     main.context = true;
-    const showMenu = spyOn(lumine.contextMenu, "showForEvent");
+    const showMenu = t.mock.method(lumine.contextMenu, "showForEvent", () => {});
     const element = resources.widget;
     element.dispatchEvent(new MouseEvent("mousedown", { button: 2, bubbles: true }));
     element.dispatchEvent(new MouseEvent("mouseup", { button: 2, bubbles: true }));
     const event = new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true });
     element.dispatchEvent(event);
-    expect(showMenu).toHaveBeenCalledWith(event);
-    expect(main.pickerFlag).toBe(1);
-    expect(commands()[1].checked).toBe(true);
+    assert.ok(showMenu.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [event])));
+    assert.equal(main.pickerFlag, 1);
+    assert.equal(commands()[1].checked, true);
     const middle = new MouseEvent("mousedown", { button: 1, bubbles: true, cancelable: true });
     element.dispatchEvent(middle);
-    expect(middle.defaultPrevented).toBe(true);
+    assert.equal(middle.defaultPrevented, true);
     element.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true }));
-    expect(main.pickerFlag).toBe(false);
+    assert.equal(main.pickerFlag, false);
   });
 });

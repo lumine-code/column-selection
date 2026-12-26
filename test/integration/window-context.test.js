@@ -1,7 +1,9 @@
+const { isDeepStrictEqual } = require("node:util");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("column-selection window status", () => {
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("status-bar");
     await lumine.packages.activatePackage("column-selection");
   });
@@ -11,43 +13,43 @@ describe("column-selection window status", () => {
   it("creates controls in future windows and removes only that package's controls on unload", async () => {
     const main = lumine.workspace.getMainWindow();
     const extra = await lumine.workspace.openEditorWindow({ show: false });
-    expect(main.getElement().querySelector(".column-selection-icon")).not.toBeNull();
+    assert.notEqual(main.getElement().querySelector(".column-selection-icon"), null);
     const element = extra.getElement().querySelector(".column-selection-icon");
-    expect(element).not.toBeNull();
-    expect(element.ownerDocument).toBe(extra.getDocument());
+    assert.notEqual(element, null);
+    assert.equal(element.ownerDocument, extra.getDocument());
     await lumine.packages.deactivatePackage("column-selection");
     for (const window of lumine.workspace.getWindows())
-      expect(window.getElement().querySelector(".column-selection-icon")).toBeNull();
-    expect(extra.getElement().querySelector("status-bar")).not.toBeNull();
+      assert.equal(window.getElement().querySelector(".column-selection-icon"), null);
+    assert.notEqual(extra.getElement().querySelector("status-bar"), null);
   });
-  it("listens to pointer gestures in additional documents", async () => {
+  it("listens to pointer gestures in additional documents", async (t) => {
     const main = lumine.packages.getActivePackage("column-selection").mainModule;
-    const down = spyOn(main, "mouseDown").and.callThrough();
+    const down = t.mock.method(main, "mouseDown");
     const extra = await lumine.workspace.openEditorWindow({ show: false });
     const event = new (extra.getDOMWindow().MouseEvent)("mousedown", { bubbles: true });
     extra.getDocument().body.dispatchEvent(event);
-    expect(down).toHaveBeenCalledTimes(1);
+    assert.equal(down.mock.callCount(), 1);
   });
 
-  it("ends an outstanding drag before its presentation window changes", async () => {
+  it("ends an outstanding drag before its presentation window changes", async (t) => {
     const main = lumine.packages.getActivePackage("column-selection").mainModule;
     const editor = await lumine.workspace.open();
     const extra = await lumine.workspace.detachItem(editor);
     const frames = [];
-    spyOn(extra.getDOMWindow(), "requestAnimationFrame").and.callFake((callback) =>
+    t.mock.method(extra.getDOMWindow(), "requestAnimationFrame", (callback) =>
       frames.push(callback),
     );
-    const cancel = spyOn(extra.getDOMWindow(), "cancelAnimationFrame");
-    const drag = spyOn(main, "processDragFrame");
+    const cancel = t.mock.method(extra.getDOMWindow(), "cancelAnimationFrame", () => {});
+    const drag = t.mock.method(main, "processDragFrame", () => {});
     main.setEditor(editor);
     main.dragging = true;
     main.scheduleDragFrame();
     await lumine.workspace.attachWindow(extra);
-    expect(cancel).toHaveBeenCalledWith(1);
-    expect(main.editor).toBeNull();
-    expect(main.dragFrame.pending).toBeFalse();
-    expect(main.dragging).toBeFalse();
+    assert.ok(cancel.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [1])));
+    assert.equal(main.editor, null);
+    assert.equal(main.dragFrame.pending, false);
+    assert.equal(main.dragging, false);
     frames[0]();
-    expect(drag).not.toHaveBeenCalled();
+    assert.equal(drag.mock.callCount(), 0);
   });
 });

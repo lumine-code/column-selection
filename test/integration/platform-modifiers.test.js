@@ -1,3 +1,6 @@
+const { isDeepStrictEqual } = require("node:util");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
 describe("column-selection platform mouse modifiers", () => {
@@ -7,8 +10,8 @@ describe("column-selection platform mouse modifiers", () => {
     const workspace = lumine.workspace.getElement();
     workspace.style.height = "300px";
     workspace.style.width = "1000px";
-    jasmine.attachToDOM(workspace);
-    main = (await lumine.packages.activatePackage(path.join(__dirname, ".."))).mainModule;
+    globalThis.attachToDOM(workspace);
+    main = (await lumine.packages.activatePackage(path.join(__dirname, "../.."))).mainModule;
     editor = await lumine.workspace.open();
     editor.setText("0123456789\nabcdefghij\nklmnopqrst\n");
     element = editor.getElement();
@@ -80,25 +83,32 @@ describe("column-selection platform mouse modifiers", () => {
         send("mousedown", 0, 2, { button: 2, [modifier]: true });
         send("mousemove", 1, 5, { buttons: 2 });
         send("mouseup", 1, 5, { button: 2 });
-        expect(editor.getSelectedBufferRanges()).toEqual(preserves ? [existing, ...box] : box);
+        assert.deepEqual(
+          editor.getSelectedBufferRanges().map((range) => range.serialize()),
+          preserves ? [existing, ...box] : box,
+        );
       });
     }
 
-    it(`adds a picker rectangle using the platform primary modifier on ${name}`, () => {
+    it(`adds a picker rectangle using the platform primary modifier on ${name}`, (t) => {
       platform(name);
       main.togglePicker();
       send("mousedown", 0, 2);
       send("mouseup", 0, 2);
-      const invalidate = spyOn(lumine.commands, "invalidateAvailability").and.callThrough();
+      const invalidate = t.mock.method(lumine.commands, "invalidateAvailability");
       const modifier = name === "darwin" ? "metaKey" : "ctrlKey";
       send("mousedown", 1, 5, { [modifier]: true });
       send("mouseup", 1, 5, { [modifier]: true });
-      expect(editor.getSelectedBufferRanges()).toEqual([existing, ...box]);
-      expect(main.pickerFlag).toBeFalse();
-      expect(invalidate).toHaveBeenCalledWith();
-      expect(
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
+        [existing, ...box],
+      );
+      assert.equal(main.pickerFlag, false);
+      assert.ok(invalidate.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [])));
+      assert.deepEqual(
         lumine.commands.getCommandState("column-selection:picker", { target: element }),
-      ).toEqual({ type: "checkbox", checked: false });
+        { type: "checkbox", checked: false },
+      );
     });
   }
 
@@ -113,11 +123,14 @@ describe("column-selection platform mouse modifiers", () => {
       const down = send("mousedown", 0, 2, { ctrlKey: true });
       const up = send("mouseup", 0, 2, { ctrlKey: true });
       const context = send("contextmenu", 0, 2, { ctrlKey: true });
-      expect(down.defaultPrevented || up.defaultPrevented || context.defaultPrevented).toBeFalse();
-      expect(editor.getSelectedBufferRanges()).toEqual([existing]);
-      expect(main.editor).toBeNull();
-      expect(main.dragging).toBeFalse();
-      if (mode === "picker") expect(main.pickerFlag).toBeTrue();
+      assert.equal(down.defaultPrevented || up.defaultPrevented || context.defaultPrevented, false);
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
+        [existing],
+      );
+      assert.equal(main.editor, null);
+      assert.equal(main.dragging, false);
+      if (mode === "picker") assert.equal(main.pickerFlag, true);
     });
   }
 
@@ -129,11 +142,17 @@ describe("column-selection platform mouse modifiers", () => {
     const start = { ...main.mouseStart };
     send("mousedown", 1, 5, { ctrlKey: true });
     send("mouseup", 1, 5, { ctrlKey: true });
-    expect(main.pickerFlag).toBe(1);
-    expect(main.mouseStart).toEqual(start);
-    expect(editor.getSelectedBufferRanges()).toEqual([existing]);
+    assert.equal(main.pickerFlag, 1);
+    assert.deepEqual(main.mouseStart, start);
+    assert.deepEqual(
+      editor.getSelectedBufferRanges().map((range) => range.serialize()),
+      [existing],
+    );
     send("mousedown", 1, 5, { metaKey: true });
     send("mouseup", 1, 5, { metaKey: true });
-    expect(editor.getSelectedBufferRanges()).toEqual([existing, ...box]);
+    assert.deepEqual(
+      editor.getSelectedBufferRanges().map((range) => range.serialize()),
+      [existing, ...box],
+    );
   });
 });

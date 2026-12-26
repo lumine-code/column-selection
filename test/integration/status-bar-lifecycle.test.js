@@ -1,4 +1,6 @@
-const windowService = require("./helpers/window-service");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const windowService = require("../helpers/window-service");
 describe("column-selection status-bar connection lifetime", () => {
   let main, hub, consumer, StatusBarView, bars, providers;
   const widget = (bar) =>
@@ -7,7 +9,7 @@ describe("column-selection status-bar connection lifetime", () => {
       .find((tile) => tile.getItem().classList?.contains("column-selection-icon"))
       ?.getItem();
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     await lumine.packages.activatePackage("status-bar");
     ({ mainModule: main } = await lumine.packages.activatePackage("column-selection"));
     main.deactivateStatusBar();
@@ -30,7 +32,7 @@ describe("column-selection status-bar connection lifetime", () => {
     if (!bar) {
       bar = new StatusBarView();
       bars.push(bar);
-      jasmine.attachToDOM(bar.element);
+      globalThis.attachToDOM(bar.element);
     }
     const provider = hub.provide("status-bar", "2.0.0", windowService(bar));
     providers.push(provider);
@@ -39,24 +41,24 @@ describe("column-selection status-bar connection lifetime", () => {
   it("owns distinct provider widgets and releases the old edge only", () => {
     const first = provide(),
       second = provide();
-    expect(first.bar.getRightTiles().length).toBe(1);
-    expect(second.bar.getRightTiles().length).toBe(1);
+    assert.equal(first.bar.getRightTiles().length, 1);
+    assert.equal(second.bar.getRightTiles().length, 1);
     first.provider.dispose();
-    expect(first.bar.getRightTiles().length).toBe(0);
-    expect(second.bar.getRightTiles().length).toBe(1);
-    expect(lumine.tooltips.findTooltips(first.element)).toEqual([]);
-    if (second.element) expect(lumine.tooltips.findTooltips(second.element).length).toBe(1);
+    assert.equal(first.bar.getRightTiles().length, 0);
+    assert.equal(second.bar.getRightTiles().length, 1);
+    assert.deepEqual(lumine.tooltips.findTooltips(first.element), []);
+    if (second.element) assert.equal(lumine.tooltips.findTooltips(second.element).length, 1);
   });
   it("shares one widget until the last identical-payload lease ends", () => {
     const first = provide(),
       second = provide(first.bar);
-    expect(first.bar.getRightTiles().length).toBe(1);
-    expect(second.element).toBe(first.element);
+    assert.equal(first.bar.getRightTiles().length, 1);
+    assert.equal(second.element, first.element);
     first.provider.dispose();
-    expect(first.bar.getRightTiles().length).toBe(1);
+    assert.equal(first.bar.getRightTiles().length, 1);
     second.provider.dispose();
-    expect(first.bar.getRightTiles().length).toBe(0);
-    expect(lumine.tooltips.findTooltips(first.element)).toEqual([]);
+    assert.equal(first.bar.getRightTiles().length, 0);
+    assert.deepEqual(lumine.tooltips.findTooltips(first.element), []);
   });
   it("keeps global mode state visible in every owned widget", async () => {
     const first = provide(),
@@ -64,16 +66,16 @@ describe("column-selection status-bar connection lifetime", () => {
     main.toggleSticky();
     main.togglePicker();
     for (const bar of [first.bar, second.bar]) {
-      expect(widget(bar).querySelector(".icon").classList.contains("sticky")).toBe(true);
-      expect(widget(bar).querySelector(".icon").classList.contains("picker")).toBe(true);
+      assert.equal(widget(bar).querySelector(".icon").classList.contains("sticky"), true);
+      assert.equal(widget(bar).querySelector(".icon").classList.contains("picker"), true);
     }
     lumine.config.set("column-selection.statusBar", false);
-    expect(first.bar.getRightTiles().length).toBe(0);
-    expect(second.bar.getRightTiles().length).toBe(0);
+    assert.equal(first.bar.getRightTiles().length, 0);
+    assert.equal(second.bar.getRightTiles().length, 0);
     lumine.config.set("column-selection.statusBar", true);
     for (const bar of [first.bar, second.bar]) {
-      expect(widget(bar).querySelector(".icon").classList.contains("sticky")).toBe(true);
-      expect(widget(bar).querySelector(".icon").classList.contains("picker")).toBe(true);
+      assert.equal(widget(bar).querySelector(".icon").classList.contains("sticky"), true);
+      assert.equal(widget(bar).querySelector(".icon").classList.contains("picker"), true);
     }
   });
   it("retires every widget and tooltip on deactivation", async () => {
@@ -81,8 +83,8 @@ describe("column-selection status-bar connection lifetime", () => {
       second = provide();
     await lumine.packages.deactivatePackage("column-selection");
     for (const entry of [first, second]) {
-      expect(entry.bar.getRightTiles().length).toBe(0);
-      if (entry.element) expect(lumine.tooltips.findTooltips(entry.element)).toEqual([]);
+      assert.equal(entry.bar.getRightTiles().length, 0);
+      if (entry.element) assert.deepEqual(lumine.tooltips.findTooltips(entry.element), []);
     }
   });
   it("protects a new activation from an old identical-payload lease", async () => {
@@ -92,65 +94,67 @@ describe("column-selection status-bar connection lifetime", () => {
     main.deactivateStatusBar();
     const current = provide(old.bar);
     old.provider.dispose();
-    expect(old.bar.getRightTiles().length).toBe(1);
-    expect(widget(old.bar)).toBe(current.element);
+    assert.equal(old.bar.getRightTiles().length, 1);
+    assert.equal(widget(old.bar), current.element);
     current.provider.dispose();
-    expect(old.bar.getRightTiles().length).toBe(0);
+    assert.equal(old.bar.getRightTiles().length, 0);
   });
-  it("reflects global mode changes made while its widget is being added", () => {
+  it("reflects global mode changes made while its widget is being added", (t) => {
     const bar = new StatusBarView();
     bars.push(bar);
     const add = bar.addRightTile.bind(bar);
-    spyOn(bar, "addRightTile").and.callFake((options) => {
+    t.mock.method(bar, "addRightTile", (options) => {
       const tile = add(options);
       main.toggleSticky();
       return tile;
     });
     const lease = main.consumeStatusBar(windowService(bar));
-    expect(widget(bar).querySelector(".icon").classList.contains("sticky")).toBe(true);
+    assert.equal(widget(bar).querySelector(".icon").classList.contains("sticky"), true);
     lease.dispose();
   });
 
-  it("retires resources if deactivation occurs inside tile creation", () => {
+  it("retires resources if deactivation occurs inside tile creation", (t) => {
     const bar = new StatusBarView();
     bars.push(bar);
     const add = bar.addRightTile.bind(bar);
     let item;
-    spyOn(bar, "addRightTile").and.callFake((options) => {
+    t.mock.method(bar, "addRightTile", (options) => {
       item = options.item;
       const tile = add(options);
       main.deactivate();
       return tile;
     });
     const lease = main.consumeStatusBar(windowService(bar));
-    expect(bar.getRightTiles().length).toBe(0);
-    expect(lumine.tooltips.findTooltips(item)).toEqual([]);
+    assert.equal(bar.getRightTiles().length, 0);
+    assert.deepEqual(lumine.tooltips.findTooltips(item), []);
     lease.dispose();
   });
-  it("cleans a failed widget allocation and allows another lease", () => {
+  it("cleans a failed widget allocation and allows another lease", (t) => {
     const bar = new StatusBarView();
     bars.push(bar);
     let item;
-    const add = spyOn(bar, "addRightTile").and.callFake((options) => {
+    const add = t.mock.method(bar, "addRightTile", (options) => {
       item = options.item;
       throw new Error("Tile creation failed");
     });
-    expect(() => main.consumeStatusBar(windowService(bar))).toThrowError("Tile creation failed");
-    expect(lumine.tooltips.findTooltips(item)).toEqual([]);
-    add.and.callThrough();
+    assert.throws(() => main.consumeStatusBar(windowService(bar)), {
+      message: "Tile creation failed",
+    });
+    assert.deepEqual(lumine.tooltips.findTooltips(item), []);
+    add.mock.restore();
     const lease = main.consumeStatusBar(windowService(bar));
-    expect(bar.getRightTiles().length).toBe(1);
+    assert.equal(bar.getRightTiles().length, 1);
     lease.dispose();
-    expect(bar.getRightTiles().length).toBe(0);
+    assert.equal(bar.getRightTiles().length, 0);
   });
 
-  it("leaves borrowed bars and unrelated tiles alive", () => {
+  it("leaves borrowed bars and unrelated tiles alive", (t) => {
     const entry = provide();
-    const destroy = spyOn(entry.bar, "destroy").and.callThrough();
+    const destroy = t.mock.method(entry.bar, "destroy");
     const tile = entry.bar.addRightTile({ item: document.createElement("span"), priority: 999 });
     entry.provider.dispose();
-    expect(destroy).not.toHaveBeenCalled();
-    expect(entry.bar.getRightTiles()).toEqual([tile]);
+    assert.equal(destroy.mock.callCount(), 0);
+    assert.deepEqual(entry.bar.getRightTiles(), [tile]);
     tile.destroy();
   });
 });

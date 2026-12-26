@@ -1,8 +1,11 @@
+const { isDeepStrictEqual } = require("node:util");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
 // Activate the checkout these specs live in rather than whichever copy the
 // package name resolves to, which for a bundled package is the pinned one.
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 // The label an inlay hint draws is the case this package has to survive:
 // width inside a line that belongs to no column, which is exactly what makes a
@@ -23,7 +26,7 @@ describe("column-selection", () => {
     const workspaceElement = lumine.views.getView(lumine.workspace);
     workspaceElement.style.height = "300px";
     workspaceElement.style.width = "1000px";
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
 
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
@@ -36,7 +39,7 @@ describe("column-selection", () => {
 
     charWidth = editor.getDefaultCharWidth();
     lineHeight = editor.getLineHeightInPixels();
-    expect(charWidth).toBeGreaterThan(0);
+    assert.ok(charWidth > 0);
   });
 
   afterEach(async () => {
@@ -103,32 +106,32 @@ describe("column-selection", () => {
 
   describe("package lifecycle", () => {
     it("activates and deactivates cleanly", async () => {
-      expect(lumine.packages.isPackageActive("column-selection")).toBe(true);
+      assert.equal(lumine.packages.isPackageActive("column-selection"), true);
       await lumine.packages.deactivatePackage("column-selection");
-      expect(lumine.packages.isPackageActive("column-selection")).toBe(false);
+      assert.equal(lumine.packages.isPackageActive("column-selection"), false);
     });
 
     it("resets the drag-frame state when reactivated", async () => {
       const previous = mainModule.dragFrame;
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
       element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 2 }));
-      expect(previous.pending).toBeTrue();
+      assert.equal(previous.pending, true);
       await lumine.packages.deactivatePackage("column-selection");
-      expect(previous.pending).toBeFalse();
+      assert.equal(previous.pending, false);
       mainModule = (await lumine.packages.activatePackage(packageRoot)).mainModule;
-      expect(mainModule.dragFrame).not.toBe(previous);
-      expect(mainModule.dragFrame.pending).toBeFalse();
-      expect(mainModule.dragNeedsSelection).toBeFalse();
+      assert.notEqual(mainModule.dragFrame, previous);
+      assert.equal(mainModule.dragFrame.pending, false);
+      assert.equal(mainModule.dragNeedsSelection, false);
     });
 
     it("keeps no editor subscription after a gesture", () => {
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
       element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 2 }));
-      expect(mainModule.editorDisposable).toBeTruthy();
+      assert.ok(mainModule.editorDisposable);
 
       element.dispatchEvent(eventAt("mouseup", { row: 1, column: 5 }, { button: 2 }));
-      expect(mainModule.editorDisposable).toBeNull();
-      expect(mainModule.editor).toBeNull();
+      assert.equal(mainModule.editorDisposable, null);
+      assert.equal(mainModule.editor, null);
     });
 
     it("does not start a gesture from a mini editor", () => {
@@ -137,53 +140,57 @@ describe("column-selection", () => {
       lumine.workspace.getElement().appendChild(miniElement);
 
       try {
-        expect(mainModule.findEditor({ target: miniElement })).toBeNull();
-        expect(mainModule.editor).toBeNull();
+        assert.equal(mainModule.findEditor({ target: miniElement }), null);
+        assert.equal(mainModule.editor, null);
       } finally {
         miniEditor.destroy();
       }
     });
 
-    it("disposes every listener it registered", async () => {
+    it("disposes every listener it registered", async (t) => {
       const owner = mainModule.disposables;
-      const removed = spyOn(window, "removeEventListener").and.callThrough();
+      const removed = t.mock.method(window, "removeEventListener");
       await lumine.packages.deactivatePackage("column-selection");
       for (const type of ["mousedown", "mouseup", "mousemove", "contextmenu"])
-        expect(
-          removed.calls
-            .allArgs()
+        assert.equal(
+          removed.mock.calls
+            .map((call) => call.arguments)
             .some((args) => args[0] === type && typeof args[1] === "function" && args[2] === true),
-        ).toBeTrue();
-      expect(owner.disposables).toBeNull();
-      expect(mainModule.disposables).toBeNull();
+          true,
+        );
+      assert.equal(owner.disposables, null);
+      assert.equal(mainModule.disposables, null);
     });
   });
 
   describe("the drag frame loop", () => {
     it("finishes a drag released over the status bar without swallowing the release", () => {
       const bar = document.createElement("status-bar");
-      jasmine.attachToDOM(bar);
+      globalThis.attachToDOM(bar);
       const atomicTabs = editor.hasAtomicSoftTabs();
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
       element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 2 }));
-      expect(element).toHaveClass("column-selection");
+      assert.ok(element.classList.contains("column-selection"));
       const release = new MouseEvent("mouseup", { button: 2, bubbles: true, cancelable: true });
       bar.dispatchEvent(release);
-      expect(release.defaultPrevented).toBeFalse();
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      assert.equal(release.defaultPrevented, false);
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
         [
-          [0, 2],
-          [0, 5],
+          [
+            [0, 2],
+            [0, 5],
+          ],
+          [
+            [1, 2],
+            [1, 5],
+          ],
         ],
-        [
-          [1, 2],
-          [1, 5],
-        ],
-      ]);
-      expect(element).not.toHaveClass("column-selection");
-      expect(editor.hasAtomicSoftTabs()).toBe(atomicTabs);
-      expect(mainModule.editor).toBeNull();
-      expect(mainModule.dragFrame.pending).toBeFalse();
+      );
+      assert.ok(!element.classList.contains("column-selection"));
+      assert.equal(editor.hasAtomicSoftTabs(), atomicTabs);
+      assert.equal(mainModule.editor, null);
+      assert.equal(mainModule.dragFrame.pending, false);
     });
 
     for (const reason of ["blur", "lost release"]) {
@@ -195,7 +202,7 @@ describe("column-selection", () => {
         // A live window can deliver another pointer event between frames.
         mainModule.processDragFrame();
         const ranges = mainModule.session.rangesForRows(0, 1);
-        expect(ranges.length).toBe(2);
+        assert.equal(ranges.length, 2);
         element.dispatchEvent(eventAt("mousemove", { row: 1, column: 7 }, { button: 2 }));
         if (reason === "blur") window.dispatchEvent(new FocusEvent("blur"));
         element.dispatchEvent(
@@ -207,37 +214,41 @@ describe("column-selection", () => {
             },
           ),
         );
-        expect(mainModule.dragging).toBeFalse();
-        expect(mainModule.dragFrame.pending).toBeFalse();
-        expect(element).not.toHaveClass("column-selection");
-        expect(editor.hasAtomicSoftTabs()).toBe(atomicTabs);
-        expect(mainModule.editor).toBeNull();
+        assert.equal(mainModule.dragging, false);
+        assert.equal(mainModule.dragFrame.pending, false);
+        assert.ok(!element.classList.contains("column-selection"));
+        assert.equal(editor.hasAtomicSoftTabs(), atomicTabs);
+        assert.equal(mainModule.editor, null);
         await waitFrames();
-        expect(editor.getSelectedBufferRanges()).toEqual(ranges);
+        assert.deepEqual(editor.getSelectedBufferRanges(), ranges);
       });
     }
 
-    it("ignores the old frame if the next gesture starts before the callback arrives", () => {
+    it("ignores the old frame if the next gesture starts before the callback arrives", (t) => {
       const callbacks = [];
-      spyOn(window, "requestAnimationFrame").and.callFake((callback) => callbacks.push(callback));
-      spyOn(window, "cancelAnimationFrame");
-      const processFrame = spyOn(mainModule, "processDragFrame").and.returnValue(false);
+      t.mock.method(window, "requestAnimationFrame", (callback) => callbacks.push(callback));
+      t.mock.method(window, "cancelAnimationFrame", () => {});
+      const processFrame = t.mock.method(mainModule, "processDragFrame", () => false);
       mainModule.setEditor(editor);
       mainModule.dragging = true;
       mainModule.scheduleDragFrame();
       mainModule.scheduleDragFrame();
-      expect(callbacks.length).toBe(1);
+      assert.equal(callbacks.length, 1);
       mainModule.resetGesture();
-      expect(window.cancelAnimationFrame).toHaveBeenCalledWith(1);
+      assert.ok(
+        window.cancelAnimationFrame.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [1]),
+        ),
+      );
       mainModule.setEditor(editor);
       mainModule.dragging = true;
       mainModule.scheduleDragFrame();
       callbacks[0]();
-      expect(processFrame).not.toHaveBeenCalled();
-      expect(mainModule.dragFrame.pending).toBeTrue();
+      assert.equal(processFrame.mock.callCount(), 0);
+      assert.equal(mainModule.dragFrame.pending, true);
       callbacks[1]();
-      expect(processFrame).toHaveBeenCalledTimes(1);
-      expect(mainModule.dragFrame.pending).toBeFalse();
+      assert.equal(processFrame.mock.callCount(), 1);
+      assert.equal(mainModule.dragFrame.pending, false);
     });
 
     it("stops when picker mode takes the mouse up", () => {
@@ -247,51 +258,51 @@ describe("column-selection", () => {
       mainModule.toggleSticky();
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 0 }));
       element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 0 }));
-      expect(mainModule.dragging).toBe(true);
+      assert.equal(mainModule.dragging, true);
 
       mainModule.togglePicker();
       element.dispatchEvent(eventAt("mouseup", { row: 1, column: 5 }, { button: 0 }));
 
-      expect(mainModule.dragging).toBe(false);
+      assert.equal(mainModule.dragging, false);
     });
 
-    it("really stops scheduling frames", async () => {
-      const scrolls = spyOn(component, "autoscrollOnMouseDrag");
+    it("really stops scheduling frames", async (t) => {
+      const scrolls = t.mock.method(component, "autoscrollOnMouseDrag", () => {});
       mainModule.toggleSticky();
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 0 }));
       element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 0 }));
 
       await waitFrames(2);
-      expect(scrolls.calls.count()).toBeGreaterThan(0);
+      assert.ok(scrolls.mock.callCount() > 0);
 
       mainModule.togglePicker();
       element.dispatchEvent(eventAt("mouseup", { row: 1, column: 5 }, { button: 0 }));
-      const settled = scrolls.calls.count();
+      const settled = scrolls.mock.callCount();
 
       await waitFrames(3);
-      expect(scrolls.calls.count()).toBe(settled);
-      expect(mainModule.dragFrame.pending).toBeFalse();
+      assert.equal(scrolls.mock.callCount(), settled);
+      assert.equal(mainModule.dragFrame.pending, false);
     });
 
-    it("starts one loop per gesture, not one per press", () => {
+    it("starts one loop per gesture, not one per press", (t) => {
       // Sticky mode accepts the left button and the configured button both, so
       // two presses without a release in between used to arm two loops -- and
       // two loops scroll at twice the speed, which grows the box faster still.
       mainModule.toggleSticky();
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 0 }));
       element.dispatchEvent(eventAt("mousemove", { row: 0, column: 3 }, { button: 0 }));
-      expect(mainModule.dragFrame.pending).toBeTrue();
+      assert.equal(mainModule.dragFrame.pending, true);
 
-      const schedule = spyOn(mainModule.dragFrame, "schedule").and.callThrough();
+      const schedule = t.mock.method(mainModule.dragFrame, "schedule");
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 3 }, { button: 2 }));
-      expect(schedule).not.toHaveBeenCalled();
-      expect(mainModule.dragFrame.pending).toBeTrue();
+      assert.equal(schedule.mock.callCount(), 0);
+      assert.equal(mainModule.dragFrame.pending, true);
 
       element.dispatchEvent(eventAt("mouseup", { row: 0, column: 3 }, { button: 2 }));
-      expect(mainModule.dragFrame.pending).toBeFalse();
+      assert.equal(mainModule.dragFrame.pending, false);
     });
 
-    it("coalesces moves and resolves the latest pointer after autoscroll", async () => {
+    it("coalesces moves and resolves the latest pointer after autoscroll", async (t) => {
       const firstMove = eventAt("mousemove", { row: 1, column: 4 }, { button: 2 });
       const lastMove = eventAt("mousemove", { row: 2, column: 6 }, { button: 2 });
       const release = eventAt("mouseup", { row: 2, column: 6 }, { button: 2 });
@@ -299,14 +310,14 @@ describe("column-selection", () => {
       await waitFrames(1);
 
       const calls = [];
-      const scroll = spyOn(component, "autoscrollOnMouseDrag").and.callFake((event) => {
+      const scroll = t.mock.method(component, "autoscrollOnMouseDrag", (event) => {
         calls.push(["scroll", event]);
         return true;
       });
-      const select = spyOn(mainModule, "selectBox").and.callFake((event) => {
+      const select = t.mock.method(mainModule, "selectBox", (event) => {
         calls.push(["select", event]);
       });
-      spyOn(component, "updateSync").and.callFake(() => {
+      t.mock.method(component, "updateSync", () => {
         calls.push(["update"]);
       });
 
@@ -314,10 +325,10 @@ describe("column-selection", () => {
       element.dispatchEvent(lastMove);
       await waitFrames(1);
 
-      expect(scroll.calls.count()).toBe(1);
-      expect(select.calls.count()).toBe(1);
+      assert.equal(scroll.mock.callCount(), 1);
+      assert.equal(select.mock.callCount(), 1);
       const scrollIndex = calls.findIndex(([name]) => name === "scroll");
-      expect(calls.slice(scrollIndex)).toEqual([
+      assert.deepEqual(calls.slice(scrollIndex), [
         ["scroll", lastMove],
         ["select", lastMove],
         ["update"],
@@ -325,82 +336,83 @@ describe("column-selection", () => {
       element.dispatchEvent(release);
     });
 
-    it("does not resolve a stationary pointer while the viewport stands still", async () => {
+    it("does not resolve a stationary pointer while the viewport stands still", async (t) => {
       const move = eventAt("mousemove", { row: 2, column: 6 }, { button: 2 });
       const release = eventAt("mouseup", { row: 2, column: 6 }, { button: 2 });
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
-      const scroll = spyOn(component, "autoscrollOnMouseDrag").and.returnValue(false);
-      const select = spyOn(mainModule, "selectBox").and.callThrough();
+      const scroll = t.mock.method(component, "autoscrollOnMouseDrag", () => false);
+      const select = t.mock.method(mainModule, "selectBox");
 
       element.dispatchEvent(move);
       await waitFrames(1);
-      expect(select.calls.count()).toBe(1);
-      expect(mainModule.dragFrame.pending).toBeFalse();
+      assert.equal(select.mock.callCount(), 1);
+      assert.equal(mainModule.dragFrame.pending, false);
 
-      select.calls.reset();
-      const settledScrolls = scroll.calls.count();
+      select.mock.resetCalls();
+      const settledScrolls = scroll.mock.callCount();
       await waitFrames(3);
-      expect(select.calls.count()).toBe(0);
-      expect(scroll.calls.count()).toBe(settledScrolls);
+      assert.equal(select.mock.callCount(), 0);
+      assert.equal(scroll.mock.callCount(), settledScrolls);
       element.dispatchEvent(release);
     });
 
-    it("keeps scheduling only while autoscroll advances", async () => {
+    it("keeps scheduling only while autoscroll advances", async (t) => {
       const move = eventAt("mousemove", { row: 2, column: 6 }, { button: 2 });
       const release = eventAt("mouseup", { row: 2, column: 6 }, { button: 2 });
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
-      const scroll = spyOn(component, "autoscrollOnMouseDrag").and.returnValues(true, true, false);
-      const select = spyOn(mainModule, "selectBox");
+      const eventResults = [true, true, false];
+      const scroll = t.mock.method(component, "autoscrollOnMouseDrag", () => eventResults.shift());
+      const select = t.mock.method(mainModule, "selectBox", () => {});
 
       element.dispatchEvent(move);
       await waitFrames(3);
 
-      expect(scroll.calls.count()).toBe(3);
-      expect(select.calls.count()).toBe(2);
-      expect(mainModule.dragFrame.pending).toBeFalse();
+      assert.equal(scroll.mock.callCount(), 3);
+      assert.equal(select.mock.callCount(), 2);
+      assert.equal(mainModule.dragFrame.pending, false);
       element.dispatchEvent(release);
     });
 
-    it("resolves an externally scrolled viewport without another mousemove", async () => {
+    it("resolves an externally scrolled viewport without another mousemove", async (t) => {
       useLines(200);
       const move = eventAt("mousemove", { row: 2, column: 6 }, { button: 2 });
       const release = eventAt("mouseup", { row: 2, column: 6 }, { button: 2 });
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
-      spyOn(component, "autoscrollOnMouseDrag").and.returnValue(false);
-      const select = spyOn(mainModule, "selectBox").and.callThrough();
+      t.mock.method(component, "autoscrollOnMouseDrag", () => false);
+      const select = t.mock.method(mainModule, "selectBox");
 
       element.dispatchEvent(move);
       await waitFrames(1);
-      select.calls.reset();
+      select.mock.resetCalls();
 
       component.setScrollTop(3 * lineHeight);
       component.updateSync();
       await waitFrames(1);
 
-      expect(select.calls.count()).toBe(1);
-      expect(mainModule.mouseEnd.row).toBe(5);
+      assert.equal(select.mock.callCount(), 1);
+      assert.equal(mainModule.mouseEnd.row, 5);
       element.dispatchEvent(release);
     });
 
-    it("does not run a queued drag frame after picker mode takes over", async () => {
+    it("does not run a queued drag frame after picker mode takes over", async (t) => {
       const move = eventAt("mousemove", { row: 2, column: 6 }, { button: 0 });
       const release = eventAt("mouseup", { row: 2, column: 6 }, { button: 0 });
       mainModule.toggleSticky();
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 0 }));
-      const scroll = spyOn(component, "autoscrollOnMouseDrag");
-      const select = spyOn(mainModule, "selectBox");
+      const scroll = t.mock.method(component, "autoscrollOnMouseDrag", () => {});
+      const select = t.mock.method(mainModule, "selectBox", () => {});
 
       element.dispatchEvent(move);
-      expect(mainModule.dragFrame.pending).toBeTrue();
+      assert.equal(mainModule.dragFrame.pending, true);
       mainModule.togglePicker();
-      expect(mainModule.dragFrame.pending).toBeFalse();
+      assert.equal(mainModule.dragFrame.pending, false);
       await waitFrames(2);
       element.dispatchEvent(release);
 
-      expect(scroll).not.toHaveBeenCalled();
-      expect(select).not.toHaveBeenCalled();
-      expect(mainModule.dragFrame.pending).toBeFalse();
-      expect(mainModule.dragNeedsSelection).toBeFalse();
+      assert.equal(scroll.mock.callCount(), 0);
+      assert.equal(select.mock.callCount(), 0);
+      assert.equal(mainModule.dragFrame.pending, false);
+      assert.equal(mainModule.dragNeedsSelection, false);
     });
 
     it("flushes a pending move when typing beats the first frame", async () => {
@@ -408,13 +420,13 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
       element.dispatchEvent(eventAt("mousemove", { row: 3, column: 5 }, { button: 2 }));
       await editor.insertText("x");
-      expect(mainModule.session).toBeNull();
-      expect(mainModule.dragFrame.pending).toBeFalse();
-      expect(editor.getCursorCount()).toBe(4);
-      expect(editor.lineTextForBufferRow(3)).toBe("01x56789");
+      assert.equal(mainModule.session, null);
+      assert.equal(mainModule.dragFrame.pending, false);
+      assert.equal(editor.getCursorCount(), 4);
+      assert.equal(editor.lineTextForBufferRow(3), "01x56789");
     });
 
-    it("owns sticky presses inside a line and frees the preview on deactivation", async () => {
+    it("owns sticky presses inside a line and frees the preview on deactivation", async (t) => {
       useLines(8);
       mainModule.toggleSticky();
       editor.setSelectedBufferRanges([
@@ -429,36 +441,36 @@ describe("column-selection", () => {
       ]);
       const old = editor.getSelectedBufferRanges();
       const lines = element.querySelector(".lines");
-      const native = spyOn(component, "handleMouseDragUntilMouseUp").and.callThrough();
+      const native = t.mock.method(component, "handleMouseDragUntilMouseUp");
       lines.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 0, detail: 1 }));
       lines.dispatchEvent(eventAt("mousemove", { row: 3, column: 5 }, { button: 0 }));
       mainModule.processDragFrame();
-      expect(native).not.toHaveBeenCalled();
-      expect(editor.getSelectedBufferRanges()).toEqual(old);
-      expect(mainModule.session).toBeTruthy();
+      assert.equal(native.mock.callCount(), 0);
+      assert.deepEqual(editor.getSelectedBufferRanges(), old);
+      assert.ok(mainModule.session);
       await lumine.packages.deactivatePackage("column-selection");
-      expect(editor.columnSelection).toBeNull();
-      expect(editor.getSelectedBufferRanges()).toEqual(old);
-      expect(element).not.toHaveClass("column-selection");
+      assert.equal(editor.columnSelection, null);
+      assert.deepEqual(editor.getSelectedBufferRanges(), old);
+      assert.ok(!element.classList.contains("column-selection"));
     });
 
-    it("flushes only the latest queued move when mouseup beats the frame", async () => {
+    it("flushes only the latest queued move when mouseup beats the frame", async (t) => {
       const firstMove = eventAt("mousemove", { row: 1, column: 4 }, { button: 2 });
       const lastMove = eventAt("mousemove", { row: 2, column: 6 }, { button: 2 });
       const release = eventAt("mouseup", { row: 2, column: 6 }, { button: 2 });
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
-      const scroll = spyOn(component, "autoscrollOnMouseDrag").and.returnValue(false);
-      const select = spyOn(mainModule, "selectBox");
+      const scroll = t.mock.method(component, "autoscrollOnMouseDrag", () => false);
+      const select = t.mock.method(mainModule, "selectBox", () => {});
 
       element.dispatchEvent(firstMove);
       element.dispatchEvent(lastMove);
       element.dispatchEvent(release);
       await waitFrames(1);
 
-      expect(scroll.calls.count()).toBe(1);
-      expect(select.calls.count()).toBe(1);
-      expect(select.calls.argsFor(0)).toEqual([lastMove]);
-      expect(mainModule.dragFrame.pending).toBeFalse();
+      assert.equal(scroll.mock.callCount(), 1);
+      assert.equal(select.mock.callCount(), 1);
+      assert.deepEqual(select.mock.calls[0].arguments, [lastMove]);
+      assert.equal(mainModule.dragFrame.pending, false);
     });
   });
 
@@ -472,39 +484,40 @@ describe("column-selection", () => {
         eventAt("mousedown", { row: 3, column: 5 }, { button: 0, shiftKey: true }),
       );
 
-      expect(editor.getCursorCount()).toBe(1);
-      expect(mainModule.session.rangesForRows(0, 3).length).toBe(4);
-      expect(editor.getSelectedBufferRanges()[0]).toEqual([
+      assert.equal(editor.getCursorCount(), 1);
+      assert.equal(mainModule.session.rangesForRows(0, 3).length, 4);
+      assert.deepEqual(editor.getSelectedBufferRanges()[0].serialize(), [
         [0, 0],
         [0, 0],
       ]);
 
       element.dispatchEvent(eventAt("mouseup", { row: 3, column: 5 }, { button: 0 }));
 
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
         [
-          [0, 0],
-          [0, 5],
+          [
+            [0, 0],
+            [0, 5],
+          ],
+          [
+            [1, 0],
+            [1, 5],
+          ],
+          [
+            [2, 0],
+            [2, 5],
+          ],
+          [
+            [3, 0],
+            [3, 5],
+          ],
         ],
-        [
-          [1, 0],
-          [1, 5],
-        ],
-        [
-          [2, 0],
-          [2, 5],
-        ],
-        [
-          [3, 0],
-          [3, 5],
-        ],
-      ]);
-      expect(editor.getSelections().map((selection) => selection.isReversed())).toEqual([
-        false,
-        false,
-        false,
-        false,
-      ]);
+      );
+      assert.deepEqual(
+        editor.getSelections().map((selection) => selection.isReversed()),
+        [false, false, false, false],
+      );
     });
 
     it("merges a preserved selection the box grows into", async () => {
@@ -529,37 +542,43 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mousemove", { row: 3, column: 6 }, { button: 2 }));
       await waitFrames(1);
 
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
         [
-          [1, 0],
-          [1, 10],
+          [
+            [1, 0],
+            [1, 10],
+          ],
         ],
-      ]);
-      expect(mainModule.session.rangesForRows(0, 3).length).toBe(4);
+      );
+      assert.equal(mainModule.session.rangesForRows(0, 3).length, 4);
 
       element.dispatchEvent(eventAt("mouseup", { row: 3, column: 6 }, { button: 2 }));
 
       // Selections come back in the order they were created, so the preserved
       // one keeps its slot at the front and the box row it swallowed is simply
       // absent -- row 1's [1, 2]-[1, 6] is inside it.
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
         [
-          [1, 0],
-          [1, 10],
+          [
+            [1, 0],
+            [1, 10],
+          ],
+          [
+            [0, 2],
+            [0, 6],
+          ],
+          [
+            [2, 2],
+            [2, 6],
+          ],
+          [
+            [3, 2],
+            [3, 6],
+          ],
         ],
-        [
-          [0, 2],
-          [0, 6],
-        ],
-        [
-          [2, 2],
-          [2, 6],
-        ],
-        [
-          [3, 2],
-          [3, 6],
-        ],
-      ]);
+      );
     });
   });
 
@@ -568,7 +587,7 @@ describe("column-selection", () => {
       useLines(200);
       editor.setCursorScreenPosition([0, 0]);
       mainModule.toggleSticky();
-      expect(component.getScrollTop()).toBe(0);
+      assert.equal(component.getScrollTop(), 0);
 
       // Well below the editor; the component clamps the pointer to its own
       // scroll container, so this lands on the bottom-most visible row.
@@ -581,21 +600,21 @@ describe("column-selection", () => {
       );
       component.updateSync();
 
-      expect(component.getScrollTop()).toBeGreaterThan(0);
+      assert.ok(component.getScrollTop() > 0);
     });
 
     it("cancels a picker whose first corner disappeared between clicks", () => {
       useLines(8);
       mainModule.togglePicker();
       element.dispatchEvent(eventAt("mouseup", { row: 3, column: 2 }, { button: 0 }));
-      expect(mainModule.pickerFlag).toBe(1);
+      assert.equal(mainModule.pickerFlag, 1);
       editor.setText("short");
       component.updateSync();
-      expect(mainModule.pickerFlag).toBeFalse();
-      expect(mainModule.editorDisposable).toBeNull();
-      expect(mainModule.session).toBeNull();
+      assert.equal(mainModule.pickerFlag, false);
+      assert.equal(mainModule.editorDisposable, null);
+      assert.equal(mainModule.session, null);
       element.dispatchEvent(eventAt("mouseup", { row: 0, column: 3 }, { button: 0 }));
-      expect(editor.getCursorCount()).toBe(1);
+      assert.equal(editor.getCursorCount(), 1);
     });
 
     it("completes a picker box without moving the viewport", () => {
@@ -607,37 +626,41 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mouseup", { row: 3, column: 6 }, { button: 0 }));
       component.updateSync();
 
-      expect(component.getScrollTop()).toBe(before);
-      expect(mainModule.pickerFlag).toBe(false);
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      assert.equal(component.getScrollTop(), before);
+      assert.equal(mainModule.pickerFlag, false);
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
         [
-          [0, 2],
-          [0, 6],
+          [
+            [0, 2],
+            [0, 6],
+          ],
+          [
+            [1, 2],
+            [1, 6],
+          ],
+          [
+            [2, 2],
+            [2, 6],
+          ],
+          [
+            [3, 2],
+            [3, 6],
+          ],
         ],
-        [
-          [1, 2],
-          [1, 6],
-        ],
-        [
-          [2, 2],
-          [2, 6],
-        ],
-        [
-          [3, 2],
-          [3, 6],
-        ],
-      ]);
+      );
     });
 
-    it("keeps the box synchronized through diagonal autoscroll into scroll-past-end", async () => {
+    it("keeps the box synchronized through diagonal autoscroll into scroll-past-end", async (t) => {
       useLines(200);
       editor.update({ scrollPastEnd: true });
       component.updateSync();
       const lastRow = editor.getLastScreenRow();
       component.setScrollTop(component.getMaxScrollTop() - 4 * lineHeight);
       component.updateSync();
-      expect(component.getContentHeight() - component.getScrollTop()).toBeLessThan(
-        component.getScrollContainerClientHeight(),
+      assert.ok(
+        component.getContentHeight() - component.getScrollTop() <
+          component.getScrollContainerClientHeight(),
       );
 
       element.dispatchEvent(eventAt("mousedown", { row: lastRow - 6, column: 2 }, { button: 2 }));
@@ -653,13 +676,13 @@ describe("column-selection", () => {
       );
       await waitFrames(1);
 
-      expect(component.getScrollTop()).toBe(component.getMaxScrollTop());
-      expect(mainModule.mouseEnd.row).toBe(lastRow);
+      assert.equal(component.getScrollTop(), component.getMaxScrollTop());
+      assert.equal(mainModule.mouseEnd.row, lastRow);
 
-      const resolve = spyOn(mainModule, "screenPositionForMouseEvent").and.callThrough();
+      const resolve = t.mock.method(mainModule, "screenPositionForMouseEvent");
       await waitFrames(3);
-      expect(resolve.calls.count()).toBe(0);
-      expect(mainModule.dragFrame.pending).toBeFalse();
+      assert.equal(resolve.mock.callCount(), 0);
+      assert.equal(mainModule.dragFrame.pending, false);
 
       const beforeReturn = component.getScrollTop();
       window.dispatchEvent(
@@ -672,8 +695,8 @@ describe("column-selection", () => {
         }),
       );
       await waitFrames(1);
-      expect(component.getScrollTop()).toBe(beforeReturn);
-      expect(mainModule.mouseEnd.row).toBe(lastRow);
+      assert.equal(component.getScrollTop(), beforeReturn);
+      assert.equal(mainModule.mouseEnd.row, lastRow);
       window.dispatchEvent(
         new MouseEvent("mouseup", {
           bubbles: true,
@@ -693,8 +716,8 @@ describe("column-selection", () => {
       editor.foldBufferRowRange(4, 6);
       editor.foldBufferRowRange(12, 14);
       component.updateSync();
-      expect(editor.isFoldedAtBufferRow(4)).toBeTruthy();
-      expect(editor.isFoldedAtBufferRow(12)).toBeTruthy();
+      assert.ok(editor.isFoldedAtBufferRow(4));
+      assert.ok(editor.isFoldedAtBufferRow(12));
     }
 
     it("keeps a fold the box is dragged across", () => {
@@ -705,8 +728,8 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mousemove", { row: 6, column: 6 }, { button: 2 }));
       element.dispatchEvent(eventAt("mouseup", { row: 6, column: 6 }, { button: 2 }));
 
-      expect(editor.isFoldedAtBufferRow(4)).toBeTruthy();
-      expect(editor.isFoldedAtBufferRow(12)).toBeTruthy();
+      assert.ok(editor.isFoldedAtBufferRow(4));
+      assert.ok(editor.isFoldedAtBufferRow(12));
     });
 
     it("a plain selection still drops the fold it crosses", () => {
@@ -719,46 +742,50 @@ describe("column-selection", () => {
         [5, 2],
       ]);
 
-      expect(editor.isFoldedAtBufferRow(4)).toBeFalsy();
-      expect(editor.isFoldedAtBufferRow(12)).toBeTruthy();
+      assert.ok(!editor.isFoldedAtBufferRow(4));
+      assert.ok(editor.isFoldedAtBufferRow(12));
     });
 
-    it("never asks the marker index about folds while dragging", () => {
+    it("never asks the marker index about folds while dragging", (t) => {
       // The fold pass costs two marker-index queries per write and per frame,
       // and it can only ever find a fold when a selection endpoint is inside
       // one -- which a box's endpoints, being positions the pointer resolved on
       // screen, never are. So this is what preserving folds actually buys, and
       // a call count is the only way to see it.
       useLines(20);
-      const folds = spyOn(editor.displayLayer, "destroyFoldsContainingBufferPositions");
+      const folds = t.mock.method(
+        editor.displayLayer,
+        "destroyFoldsContainingBufferPositions",
+        () => {},
+      );
 
       element.dispatchEvent(eventAt("mousedown", { row: 1, column: 2 }, { button: 2 }));
       element.dispatchEvent(eventAt("mousemove", { row: 8, column: 6 }, { button: 2 }));
       element.dispatchEvent(eventAt("mouseup", { row: 8, column: 6 }, { button: 2 }));
 
-      expect(folds.calls.count()).toBe(0);
+      assert.equal(folds.mock.callCount(), 0);
     });
   });
 
   describe("previewing a box", () => {
     // Autoscroll is stubbed inert so nothing moves the viewport between the
     // scripted frames, which is what makes the translation counts exact.
-    beforeEach(() => {
-      spyOn(component, "autoscrollOnMouseDrag");
+    beforeEach((t) => {
+      t.mock.method(component, "autoscrollOnMouseDrag", () => {});
     });
 
-    it("checks a sticky anchor without copying the selection list", () => {
+    it("checks a sticky anchor without copying the selection list", (t) => {
       mainModule.setEditor(editor);
       mainModule.stickyFlag = true;
       mainModule.mouseStart = { row: 1, column: 3 };
-      spyOn(mainModule, "selectBox");
+      t.mock.method(mainModule, "selectBox", () => {});
       const event = eventAt("mousedown", { row: 1, column: 3 }, { button: 0, shiftKey: true });
-      const count = spyOn(editor, "getCursorCount").and.callThrough();
-      const copy = spyOn(editor, "getSelections").and.callThrough();
+      const count = t.mock.method(editor, "getCursorCount");
+      const copy = t.mock.method(editor, "getSelections");
       mainModule.mouseDown(event);
-      expect(count).toHaveBeenCalled();
-      expect(copy).not.toHaveBeenCalled();
-      expect(mainModule.mouseStart).toEqual(editor.getLastCursor().getScreenPosition());
+      assert.ok(count.mock.callCount() > 0);
+      assert.equal(copy.mock.callCount(), 0);
+      assert.deepEqual(mainModule.mouseStart, editor.getLastCursor().getScreenPosition());
       mainModule.finishGesture();
     });
 
@@ -774,10 +801,13 @@ describe("column-selection", () => {
         [7, 4],
       ];
       editor.setSelectedBufferRange(replacement, { reversed: true });
-      expect(mainModule.session).toBeNull();
+      assert.equal(mainModule.session, null);
       element.dispatchEvent(eventAt("mouseup", { row: 5, column: 6 }, { button: 2 }));
-      expect(editor.getSelectedBufferRanges()).toEqual([replacement]);
-      expect(editor.getLastSelection().isReversed()).toBeTrue();
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
+        [replacement],
+      );
+      assert.equal(editor.getLastSelection().isReversed(), true);
     });
 
     it("tracks changes of direction without publishing intermediate selections", async () => {
@@ -793,45 +823,49 @@ describe("column-selection", () => {
       ]) {
         element.dispatchEvent(eventAt("mousemove", { row, column }, { button: 2 }));
         await waitFrames(1);
-        expect(editor.getSelectedBufferRanges()).toEqual(initial);
-        expect(mainModule.session.rangesForRows(0, 9).length).toBe(Math.abs(row - 4) + 1);
+        assert.deepEqual(editor.getSelectedBufferRanges(), initial);
+        assert.equal(mainModule.session.rangesForRows(0, 9).length, Math.abs(row - 4) + 1);
       }
       element.dispatchEvent(eventAt("mouseup", { row: 3, column: 2 }, { button: 2 }));
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
         [
-          [4, 2],
-          [4, 4],
+          [
+            [4, 2],
+            [4, 4],
+          ],
+          [
+            [3, 2],
+            [3, 4],
+          ],
         ],
-        [
-          [3, 2],
-          [3, 4],
-        ],
-      ]);
-      expect(editor.getSelections().every((s) => s.isReversed())).toBeTrue();
+      );
+      assert.equal(
+        editor.getSelections().every((s) => s.isReversed()),
+        true,
+      );
     });
 
-    it("measures only rendered rows when resizing a tall preview", () => {
+    it("measures only rendered rows when resizing a tall preview", (t) => {
       useLines(10000);
       mainModule.setEditor(editor);
       mainModule.dragging = true;
       mainModule.mouseStart = { row: 0, column: 2 };
-      const translate = spyOn(editor, "bufferRangesForScreenColumnBlock").and.callThrough();
-      const add = spyOn(editor, "addSelectionForBufferRange").and.callThrough();
+      const translate = t.mock.method(editor, "bufferRangesForScreenColumnBlock");
+      const add = t.mock.method(editor, "addSelectionForBufferRange");
       for (const column of [2, 6, 3]) {
         mainModule.mouseEnd = { row: 9999, column };
         mainModule.selectBox();
         component.updateSync();
-        expect(component.decorationsToRender.cursors.length).toBeGreaterThan(1);
-        expect(component.decorationsToMeasure.highlights.length > 0).toBe(column !== 2);
+        assert.ok(component.decorationsToRender.cursors.length > 1);
+        assert.equal(component.decorationsToMeasure.highlights.length > 0, column !== 2);
       }
-      expect(translate).toHaveBeenCalled();
-      for (const [first, last] of translate.calls.allArgs()) {
-        expect(last - first).toBeLessThan(
-          component.getRenderedEndRow() - component.getRenderedStartRow(),
-        );
+      assert.ok(translate.mock.callCount() > 0);
+      for (const [first, last] of translate.mock.calls.map((call) => call.arguments)) {
+        assert.ok(last - first < component.getRenderedEndRow() - component.getRenderedStartRow());
       }
-      expect(add).not.toHaveBeenCalled();
-      expect(editor.getCursorCount()).toBe(1);
+      assert.equal(add.mock.callCount(), 0);
+      assert.equal(editor.getCursorCount(), 1);
       mainModule.resetGesture();
     });
 
@@ -846,12 +880,12 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mousemove", { row: 9999, column: 5 }, { button: 2 }));
       mainModule.processDragFrame();
       component.updateSync();
-      expect(editor.getCursorCount()).toBe(1);
-      expect(component.decorationsToMeasure.highlights.length).toBeGreaterThan(0);
+      assert.equal(editor.getCursorCount(), 1);
+      assert.ok(component.decorationsToMeasure.highlights.length > 0);
       element.dispatchEvent(eventAt("mouseup", { row: 9999, column: 5 }, { button: 2 }));
-      expect(editor.getCursorCount()).toBe(10000);
-      expect(editor.getLastCursor().getBufferPosition()).toEqual([9999, 5]);
-      expect(editor.getSelections()[5000].getBufferRange()).toEqual([
+      assert.equal(editor.getCursorCount(), 10000);
+      assert.deepEqual(editor.getLastCursor().getBufferPosition().toArray(), [9999, 5]);
+      assert.deepEqual(editor.getSelections()[5000].getBufferRange().serialize(), [
         [5000, 2],
         [5000, 5],
       ]);
@@ -863,15 +897,15 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mousemove", { row: 3, column: 5 }, { button: 2 }));
       await waitFrames(1);
       await editor.insertText("x");
-      expect(mainModule.dragging).toBeFalse();
-      expect(mainModule.session).toBeNull();
+      assert.equal(mainModule.dragging, false);
+      assert.equal(mainModule.session, null);
       element.dispatchEvent(eventAt("mouseup", { row: 4, column: 6 }, { button: 2 }));
-      expect(editor.getCursorCount()).toBe(4);
-      expect(editor.lineTextForBufferRow(3)).toBe("01x56789");
-      expect(editor.lineTextForBufferRow(4)).toBe("0123456789");
+      assert.equal(editor.getCursorCount(), 4);
+      assert.equal(editor.lineTextForBufferRow(3), "01x56789");
+      assert.equal(editor.lineTextForBufferRow(4), "0123456789");
     });
 
-    it("grows past a preserved selection without rewriting it", async () => {
+    it("grows past a preserved selection without rewriting it", async (t) => {
       useLines(10);
       lumine.config.set("editor.multiCursorOnClick", true);
       editor.setSelectedBufferRange([
@@ -893,34 +927,37 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mousemove", { row: 2, column: 5 }, { button: 2 }));
       await waitFrames(1);
 
-      const preserved = spyOn(editor.getSelections()[0], "setBufferRange").and.callThrough();
+      const preserved = t.mock.method(editor.getSelections()[0], "setBufferRange");
       element.dispatchEvent(eventAt("mousemove", { row: 3, column: 5 }, { button: 2 }));
       await waitFrames(1);
-      expect(preserved.calls.count()).toBe(0);
+      assert.equal(preserved.mock.callCount(), 0);
 
       element.dispatchEvent(eventAt("mouseup", { row: 3, column: 5 }, { button: 2 }));
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
         [
-          [7, 0],
-          [7, 3],
+          [
+            [7, 0],
+            [7, 3],
+          ],
+          [
+            [0, 1],
+            [0, 5],
+          ],
+          [
+            [1, 1],
+            [1, 5],
+          ],
+          [
+            [2, 1],
+            [2, 5],
+          ],
+          [
+            [3, 1],
+            [3, 5],
+          ],
         ],
-        [
-          [0, 1],
-          [0, 5],
-        ],
-        [
-          [1, 1],
-          [1, 5],
-        ],
-        [
-          [2, 1],
-          [2, 5],
-        ],
-        [
-          [3, 1],
-          [3, 5],
-        ],
-      ]);
+      );
     });
 
     it("flips between bare cursors and real ranges at a content boundary", async () => {
@@ -937,48 +974,57 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAtPixel("mousemove", overEmptyRows, { button: 2 }));
       await waitFrames(1);
 
-      expect(mainModule.session.rangesForRows(0, 5)).toEqual([
+      assert.deepEqual(
+        mainModule.session.rangesForRows(0, 5).map((range) => range.serialize()),
         [
-          [0, 0],
-          [0, 0],
+          [
+            [0, 0],
+            [0, 0],
+          ],
+          [
+            [1, 0],
+            [1, 0],
+          ],
+          [
+            [2, 0],
+            [2, 0],
+          ],
         ],
-        [
-          [1, 0],
-          [1, 0],
-        ],
-        [
-          [2, 0],
-          [2, 0],
-        ],
-      ]);
+      );
 
       element.dispatchEvent(
         eventAt("mousemove", { row: 3, column: 6, offset: 0.2 }, { button: 2 }),
       );
       await waitFrames(1);
-      expect(mainModule.session.rangesForRows(0, 5)).toEqual([
+      assert.deepEqual(
+        mainModule.session.rangesForRows(0, 5).map((range) => range.serialize()),
         [
-          [3, 0],
-          [3, 6],
+          [
+            [3, 0],
+            [3, 6],
+          ],
         ],
-      ]);
+      );
 
       element.dispatchEvent(eventAtPixel("mousemove", overEmptyRows, { button: 2 }));
       await waitFrames(1);
-      expect(mainModule.session.rangesForRows(0, 5)).toEqual([
+      assert.deepEqual(
+        mainModule.session.rangesForRows(0, 5).map((range) => range.serialize()),
         [
-          [0, 0],
-          [0, 0],
+          [
+            [0, 0],
+            [0, 0],
+          ],
+          [
+            [1, 0],
+            [1, 0],
+          ],
+          [
+            [2, 0],
+            [2, 0],
+          ],
         ],
-        [
-          [1, 0],
-          [1, 0],
-        ],
-        [
-          [2, 0],
-          [2, 0],
-        ],
-      ]);
+      );
       element.dispatchEvent(eventAtPixel("mouseup", overEmptyRows, { button: 2 }));
     });
 
@@ -987,7 +1033,7 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
       element.dispatchEvent(eventAt("mousemove", { row: 3, column: 6 }, { button: 2 }));
       await waitFrames(1);
-      expect(mainModule.session).toBeTruthy();
+      assert.ok(mainModule.session);
       editor.setTextInBufferRange(
         [
           [1, 0],
@@ -995,10 +1041,10 @@ describe("column-selection", () => {
         ],
         "XX",
       );
-      expect(mainModule.session).toBeNull();
-      expect(mainModule.dragging).toBeFalse();
+      assert.equal(mainModule.session, null);
+      assert.equal(mainModule.dragging, false);
       element.dispatchEvent(eventAt("mouseup", { row: 4, column: 6 }, { button: 2 }));
-      expect(editor.getCursorCount()).toBe(1);
+      assert.equal(editor.getCursorCount(), 1);
     });
 
     it("cancels when an external command consolidates existing cursors", async () => {
@@ -1016,10 +1062,10 @@ describe("column-selection", () => {
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
       element.dispatchEvent(eventAt("mousemove", { row: 3, column: 6 }, { button: 2 }));
       await waitFrames(1);
-      expect(mainModule.session).toBeTruthy();
+      assert.ok(mainModule.session);
       editor.consolidateSelections();
-      expect(mainModule.session).toBeNull();
-      expect(editor.getCursorCount()).toBe(1);
+      assert.equal(mainModule.session, null);
+      assert.equal(editor.getCursorCount(), 1);
     });
 
     it("keeps a leftward box reversed while it grows", async () => {
@@ -1031,34 +1077,40 @@ describe("column-selection", () => {
       await waitFrames(1);
 
       element.dispatchEvent(eventAt("mouseup", { row: 5, column: 2 }, { button: 2 }));
-      expect(editor.getSelections().length).toBe(6);
-      expect(editor.getSelections().every((selection) => selection.isReversed())).toBe(true);
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      assert.equal(editor.getSelections().length, 6);
+      assert.equal(
+        editor.getSelections().every((selection) => selection.isReversed()),
+        true,
+      );
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
         [
-          [0, 2],
-          [0, 6],
+          [
+            [0, 2],
+            [0, 6],
+          ],
+          [
+            [1, 2],
+            [1, 6],
+          ],
+          [
+            [2, 2],
+            [2, 6],
+          ],
+          [
+            [3, 2],
+            [3, 6],
+          ],
+          [
+            [4, 2],
+            [4, 6],
+          ],
+          [
+            [5, 2],
+            [5, 6],
+          ],
         ],
-        [
-          [1, 2],
-          [1, 6],
-        ],
-        [
-          [2, 2],
-          [2, 6],
-        ],
-        [
-          [3, 2],
-          [3, 6],
-        ],
-        [
-          [4, 2],
-          [4, 6],
-        ],
-        [
-          [5, 2],
-          [5, 6],
-        ],
-      ]);
+      );
     });
 
     it("selects nothing while the box is past every line's end", async () => {
@@ -1078,24 +1130,30 @@ describe("column-selection", () => {
         element.dispatchEvent(
           eventAtPixel("mousemove", { top: rows * lineHeight, left: right }, { button: 2 }),
         );
-        expect(editor.getSelectedBufferRanges()).toEqual([
+        assert.deepEqual(
+          editor.getSelectedBufferRanges().map((range) => range.serialize()),
           [
-            [0, 0],
-            [0, 0],
+            [
+              [0, 0],
+              [0, 0],
+            ],
           ],
-        ]);
-        expect(editor.getCursorCount()).toBe(1);
+        );
+        assert.equal(editor.getCursorCount(), 1);
         await waitFrames(1);
       }
       element.dispatchEvent(
         eventAtPixel("mouseup", { top: 2.5 * lineHeight, left: right }, { button: 2 }),
       );
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
         [
-          [0, 0],
-          [0, 0],
+          [
+            [0, 0],
+            [0, 0],
+          ],
         ],
-      ]);
+      );
     });
   });
 
@@ -1157,7 +1215,7 @@ describe("column-selection", () => {
         session.update(end);
         const ranges = session.rangesForRows(0, editor.getLastScreenRow());
         if (start.row > end.row) ranges.reverse();
-        expect(ranges).toEqual(referenceRangesForBox(start, end));
+        assert.deepEqual(ranges, referenceRangesForBox(start, end));
         session.cancel();
       }
     });
@@ -1170,35 +1228,35 @@ describe("column-selection", () => {
       const release = eventAt("mouseup", { row: 1, column: 5 }, { button: 2 });
       element.dispatchEvent(eventAt("mousedown", { row: 0, column: 2 }, { button: 2 }));
       element.dispatchEvent(eventAt("mousemove", { row: 1, column: 5 }, { button: 2 }));
-      expect(mainModule.editor).toBe(editor);
+      assert.equal(mainModule.editor, editor);
       editor.destroy();
       return release;
     }
 
     it("lets go of the editor", () => {
       startGestureAndDestroy();
-      expect(mainModule.editor).toBeNull();
-      expect(mainModule.session).toBeNull();
-      expect(mainModule.editorDisposable).toBeNull();
-      expect(mainModule.dragging).toBe(false);
-      expect(mainModule.dragFrame.pending).toBeFalse();
+      assert.equal(mainModule.editor, null);
+      assert.equal(mainModule.session, null);
+      assert.equal(mainModule.editorDisposable, null);
+      assert.equal(mainModule.dragging, false);
+      assert.equal(mainModule.dragFrame.pending, false);
     });
 
-    it("leaves the editor's own teardown to finish", () => {
-      const restoreCursorLine = spyOn(editor, "decorateCursorLine").and.callThrough();
+    it("leaves the editor's own teardown to finish", (t) => {
+      const restoreCursorLine = t.mock.method(editor, "decorateCursorLine");
       startGestureAndDestroy();
       // `component` is nulled on the line after `did-destroy` is emitted, so a
       // handler that threw would leave it set.
-      expect(editor.component).toBeNull();
-      expect(restoreCursorLine).not.toHaveBeenCalled();
+      assert.equal(editor.component, null);
+      assert.equal(restoreCursorLine.mock.callCount(), 0);
     });
 
     it("survives the mouse up that follows", () => {
       const release = startGestureAndDestroy();
       // Called rather than dispatched: dispatchEvent swallows a listener's
       // exception into a global error report, so a throw would not be visible.
-      expect(() => mainModule.mouseUp(release)).not.toThrow();
-      expect(mainModule.editor).toBeNull();
+      assert.doesNotThrow(() => mainModule.mouseUp(release));
+      assert.equal(mainModule.editor, null);
     });
   });
 
@@ -1211,7 +1269,7 @@ describe("column-selection", () => {
           column: 3,
         }),
       );
-      expect(position).toEqual({ row: 0, column: 3 });
+      assert.deepEqual(position, { row: 0, column: 3 });
     });
 
     it("counts whole characters past the end of the line", () => {
@@ -1226,7 +1284,7 @@ describe("column-selection", () => {
           offset: 4.25,
         }),
       );
-      expect(position).toEqual({ row: 0, column: 14 });
+      assert.deepEqual(position, { row: 0, column: 14 });
     });
 
     it("looks past width that belongs to no column", () => {
@@ -1237,7 +1295,7 @@ describe("column-selection", () => {
 
       // Every column from the fifth on is drawn a label's width to the right
       // of where a character count would put it.
-      expect(leftOf(0, 7)).toBeGreaterThan(8 * charWidth);
+      assert.ok(leftOf(0, 7) > 8 * charWidth);
 
       mainModule.editor = editor;
       const position = mainModule.screenPositionForMouseEvent(
@@ -1246,7 +1304,7 @@ describe("column-selection", () => {
           column: 7,
         }),
       );
-      expect(position).toEqual({ row: 0, column: 7 });
+      assert.deepEqual(position, { row: 0, column: 7 });
     });
 
     it("resolves a pointer on the label itself to the column it decorates", () => {
@@ -1259,13 +1317,13 @@ describe("column-selection", () => {
       // the start of the fifth. No text is drawn there at all.
       const labelStart = leftOf(0, 4) + charWidth;
       const labelEnd = leftOf(0, 5);
-      expect(labelEnd - labelStart).toBeGreaterThan(charWidth);
+      assert.ok(labelEnd - labelStart > charWidth);
 
       mainModule.editor = editor;
       const position = mainModule.screenPositionForMouseEvent(
         eventAtPixel("mousemove", { top: lineHeight / 2, left: (labelStart + labelEnd) / 2 }),
       );
-      expect(position).toEqual({ row: 0, column: 5 });
+      assert.deepEqual(position, { row: 0, column: 5 });
     });
 
     it("drags a rectangle in columns rather than in pixels", () => {
@@ -1280,16 +1338,19 @@ describe("column-selection", () => {
 
       // The hinted row and the plain row select the same columns: the label
       // moved where those columns are drawn, not which characters they are.
-      expect(editor.getSelectedBufferRanges()).toEqual([
+      assert.deepEqual(
+        editor.getSelectedBufferRanges().map((range) => range.serialize()),
         [
-          [0, 5],
-          [0, 8],
+          [
+            [0, 5],
+            [0, 8],
+          ],
+          [
+            [1, 5],
+            [1, 8],
+          ],
         ],
-        [
-          [1, 5],
-          [1, 8],
-        ],
-      ]);
+      );
     });
   });
 });
