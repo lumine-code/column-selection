@@ -1,4 +1,3 @@
-const { isDeepStrictEqual } = require("node:util");
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
@@ -104,7 +103,7 @@ describe("column-selection platform mouse modifiers", () => {
         [existing, ...box],
       );
       assert.equal(main.pickerFlag, false);
-      assert.ok(invalidate.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [])));
+      globalThis.assertCalledWith(invalidate);
       assert.deepEqual(
         lumine.commands.getCommandState("column-selection:picker", { target: element }),
         { type: "checkbox", checked: false },

@@ -1,4 +1,3 @@
-const { isDeepStrictEqual } = require("node:util");
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 describe("column-selection window status", () => {
@@ -45,7 +44,7 @@ describe("column-selection window status", () => {
     main.dragging = true;
     main.scheduleDragFrame();
     await lumine.workspace.attachWindow(extra);
-    assert.ok(cancel.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [1])));
+    globalThis.assertCalledWith(cancel, 1);
     assert.equal(main.editor, null);
     assert.equal(main.dragFrame.pending, false);
     assert.equal(main.dragging, false);

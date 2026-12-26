@@ -1,4 +1,3 @@
-const { isDeepStrictEqual } = require("node:util");
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 describe("column-selection status actions", () => {
@@ -68,7 +67,7 @@ describe("column-selection status actions", () => {
     element.click();
     element.dispatchEvent(new MouseEvent("auxclick", { button: 1 }));
     assert.deepEqual(
-      dispatch.mock.calls.map((call) => call.arguments).map(([, command]) => command),
+      globalThis.callArgs(dispatch).map(([, command]) => command),
       commands().map((item) => item.command),
     );
     assert.deepEqual(
@@ -268,7 +267,7 @@ describe("column-selection status actions", () => {
     element.dispatchEvent(new MouseEvent("mouseup", { button: 2, bubbles: true }));
     const event = new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true });
     element.dispatchEvent(event);
-    assert.ok(showMenu.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [event])));
+    globalThis.assertCalledWith(showMenu, event);
     assert.equal(main.pickerFlag, 1);
     assert.equal(commands()[1].checked, true);
     const middle = new MouseEvent("mousedown", { button: 1, bubbles: true, cancelable: true });

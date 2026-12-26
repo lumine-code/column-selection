@@ -1,4 +1,3 @@
-const { isDeepStrictEqual } = require("node:util");
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
@@ -153,8 +152,8 @@ describe("column-selection", () => {
       await lumine.packages.deactivatePackage("column-selection");
       for (const type of ["mousedown", "mouseup", "mousemove", "contextmenu"])
         assert.equal(
-          removed.mock.calls
-            .map((call) => call.arguments)
+          globalThis
+            .callArgs(removed)
             .some((args) => args[0] === type && typeof args[1] === "function" && args[2] === true),
           true,
         );
@@ -235,11 +234,7 @@ describe("column-selection", () => {
       mainModule.scheduleDragFrame();
       assert.equal(callbacks.length, 1);
       mainModule.resetGesture();
-      assert.ok(
-        window.cancelAnimationFrame.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [1]),
-        ),
-      );
+      globalThis.assertCalledWith(window.cancelAnimationFrame, 1);
       mainModule.setEditor(editor);
       mainModule.dragging = true;
       mainModule.scheduleDragFrame();
@@ -861,7 +856,7 @@ describe("column-selection", () => {
         assert.equal(component.decorationsToMeasure.highlights.length > 0, column !== 2);
       }
       assert.ok(translate.mock.callCount() > 0);
-      for (const [first, last] of translate.mock.calls.map((call) => call.arguments)) {
+      for (const [first, last] of globalThis.callArgs(translate)) {
         assert.ok(last - first < component.getRenderedEndRow() - component.getRenderedStartRow());
       }
       assert.equal(add.mock.callCount(), 0);

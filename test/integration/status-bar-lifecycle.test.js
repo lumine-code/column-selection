@@ -60,7 +60,7 @@ describe("column-selection status-bar connection lifetime", () => {
     assert.equal(first.bar.getRightTiles().length, 0);
     assert.deepEqual(lumine.tooltips.findTooltips(first.element), []);
   });
-  it("keeps global mode state visible in every owned widget", async () => {
+  it("keeps global mode state visible in every owned widget", () => {
     const first = provide(),
       second = provide();
     main.toggleSticky();
