@@ -38,6 +38,44 @@ describe("column-selection status-bar connection lifetime", () => {
     providers.push(provider);
     return { bar, provider, element: widget(bar) };
   }
+  it("renders the current modes once per widget, including after reconnecting", (t) => {
+    main.toggleSticky();
+    main.togglePicker();
+    const create = main.createSwitch.bind(main);
+    t.mock.method(main, "createSwitch", (window) => {
+      const item = create(window);
+      t.mock.method(item, "updateSticky");
+      t.mock.method(item, "updatePicker");
+      return item;
+    });
+    for (let i = 0; i < 2; i++) {
+      const { provider, element } = provide();
+      assert.equal(element.getAttribute("aria-pressed"), "true");
+      assert.ok(element.querySelector(".icon").classList.contains("picker"));
+      assert.equal(element.updateSticky.mock.callCount(), 1);
+      assert.equal(element.updatePicker.mock.callCount(), 1);
+      provider.dispose();
+    }
+  });
+
+  it("uses the same menu registration across live controls and retires only the old target", (t) => {
+    const add = t.mock.method(lumine.contextMenu, "add");
+    const first = provide();
+    const second = provide();
+    const commands = (entry) =>
+      lumine.contextMenu.templateForElement(entry.element).map((item) => item.command);
+    const expected = ["column-selection:sticky", "column-selection:picker"];
+    assert.deepEqual(commands(first), expected);
+    assert.deepEqual(commands(second), expected);
+    first.provider.dispose();
+    assert.deepEqual(commands(first), []);
+    assert.deepEqual(commands(second), expected);
+    assert.equal(
+      add.mock.calls.some(({ arguments: [map] }) => map[".column-selection-icon"]),
+      false,
+    );
+  });
+
   it("owns distinct provider widgets and releases the old edge only", () => {
     const first = provide(),
       second = provide();
