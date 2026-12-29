@@ -10,7 +10,15 @@ const lines = Array.from({ length: 120 }, (_, row) => "0123456789abcdef".repeat(
 describe("column selection during wheel scrolling", () => {
   let main, editor, element, component, port, height;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
+    // The test requires native interpolation regardless of the desktop's
+    // motion preference. The editor subscribes on attachment.
+    const matchMedia = window.matchMedia.bind(window);
+    const preference = Object.assign(new window.EventTarget(), { matches: false });
+    t.mock.method(window, "matchMedia", (query) =>
+      query === "(prefers-reduced-motion: reduce)" ? preference : matchMedia(query),
+    );
+
     const workspace = lumine.workspace.getElement();
     workspace.style.cssText = "width: 800px; height: 480px";
     globalThis.attachToDOM(workspace);
