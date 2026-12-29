@@ -36,7 +36,7 @@
   "configSchema": {
     "mouseButton": {
       "title": "Mouse button",
-      "description": "The mouse button that starts a column selection. Choose None to use only sticky or picker mode.",
+      "description": "The mouse button that starts a column selection. To use Middle, turn off Middle Click Scrolling in Editor settings. Choose None to use only sticky or picker mode.",
       "type": "integer",
       "enum": [
         {

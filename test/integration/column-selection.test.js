@@ -103,6 +103,66 @@ describe("column-selection", () => {
     });
   }
 
+  it("only takes a configured middle drag when editor autoscroll is off", () => {
+    lumine.config.set("column-selection.mouseButton", 2);
+    lumine.config.set("editor.selectionClipboard", false);
+    const start = { row: 0, column: 2 };
+    const end = { row: 1, column: 5 };
+    const middle = { button: 1, cancelable: true };
+    const line = element.querySelector(".line[data-screen-row]");
+    lumine.config.set("editor.middleClickScroll", true);
+    const scroll = eventAt("mousedown", start, middle);
+    line.dispatchEvent(scroll);
+    assert.equal(scroll.defaultPrevented, false);
+    assert.equal(mainModule.dragging, false);
+    line.dispatchEvent(eventAt("mouseup", start, middle));
+
+    lumine.config.set("editor.middleClickScroll", false);
+    const down = eventAt("mousedown", start, middle);
+    line.dispatchEvent(down);
+    assert.equal(down.defaultPrevented, true);
+    assert.equal(mainModule.dragging, true);
+    line.dispatchEvent(eventAt("mousemove", end, middle));
+    line.dispatchEvent(eventAt("mouseup", end, middle));
+    assert.equal(mainModule.dragging, false);
+    assert.deepEqual(
+      editor.getSelectedBufferRanges().map((range) => range.serialize()),
+      [
+        [
+          [0, 2],
+          [0, 5],
+        ],
+        [
+          [1, 2],
+          [1, 5],
+        ],
+      ],
+    );
+  });
+
+  it("leaves middle presses on embedded controls and pending picker corners alone", () => {
+    lumine.config.set("column-selection.mouseButton", 2);
+    lumine.config.set("editor.middleClickScroll", false);
+    const control = document.createElement("button");
+    element.appendChild(control);
+    const middle = { button: 1, cancelable: true };
+    const at = { row: 0, column: 2 };
+    const down = eventAt("mousedown", at, middle);
+    control.dispatchEvent(down);
+    assert.equal(down.defaultPrevented, false);
+    assert.equal(mainModule.editor, null);
+    mainModule.togglePicker();
+    element.dispatchEvent(eventAt("mousedown", at));
+    element.dispatchEvent(eventAt("mouseup", at));
+    const corner = mainModule.mouseStart;
+    assert.ok(corner);
+    const line = element.querySelector(".line[data-screen-row]");
+    line.dispatchEvent(eventAt("mousedown", at, middle));
+    line.dispatchEvent(eventAt("mouseup", at, middle));
+    assert.equal(mainModule.mouseStart, corner);
+    assert.equal(mainModule.pickerFlag, 1);
+  });
+
   describe("package lifecycle", () => {
     it("activates and deactivates cleanly", async () => {
       assert.equal(lumine.packages.isPackageActive("column-selection"), true);
