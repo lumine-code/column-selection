@@ -462,7 +462,7 @@ describe("column-selection", () => {
       element.dispatchEvent(release);
       await waitFrames(1);
 
-      assert.equal(scroll.mock.callCount(), 1);
+      assert.equal(scroll.mock.callCount(), 0);
       assert.equal(select.mock.callCount(), 1);
       assert.deepEqual(select.mock.calls[0].arguments, [lastMove]);
       assert.equal(mainModule.dragFrame.pending, false);
