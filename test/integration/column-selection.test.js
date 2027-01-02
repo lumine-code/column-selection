@@ -143,6 +143,9 @@ describe("column-selection", () => {
   it("leaves middle presses on embedded controls and pending picker corners alone", () => {
     lumine.config.set("column-selection.mouseButton", 2);
     lumine.config.set("editor.middleClickScroll", false);
+    // A Linux PRIMARY paste edits the buffer and invalidates the first corner.
+    // Exercise the unclaimed button without importing the host selection.
+    lumine.config.set("editor.selectionClipboard", false);
     const control = document.createElement("button");
     element.appendChild(control);
     const middle = { button: 1, cancelable: true };
